@@ -117,6 +117,9 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_RENDERER_CLASSES": ("core.renderers.StandardRenderer",),
+    "DEFAULT_PAGINATION_CLASS": "core.pagination.OptionalPagination",
+    "DEFAULT_THROTTLE_RATES": {"login": "10/min", "login_ip": "40/min"},
+    "NUM_PROXIES": config("NUM_PROXIES", default=1, cast=int),
 }
 
 # Password validation
@@ -141,9 +144,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = "pt-br"
 
-TIME_ZONE = "UTC"
+TIME_ZONE = "America/Sao_Paulo"
 
 USE_I18N = True
 
@@ -155,6 +158,9 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = config("MEDIA_ROOT", default="") or BASE_DIR / "media"
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

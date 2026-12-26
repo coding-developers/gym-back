@@ -1,26 +1,19 @@
-from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from authentication.application.session import build_session
 from gym.models import User as GymUser
 
 
 class RefreshUseCase:
     def execute(self, refresh_token: str) -> dict:
         try:
-            refresh = RefreshToken(refresh_token)
+            token = RefreshToken(refresh_token)
         except TokenError:
             raise ValueError("Refresh token inválido ou expirado.")
-
-        user_id = refresh.payload.get("user_id")
-        try:
-            user = GymUser.objects.get(pk=user_id)
-        except GymUser.DoesNotExist:
-            raise ValueError("Usuário não encontrado.")
-
-        return {
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "user_id": user.id,
-            "username": user.full_name,
-            "email": user.email,
-            "level": user.level,
-        }
+        user = GymUser.objects.filter(
+            pk=token.get("user_id"), status="active", deleted_at__isnull=True
+        ).first()
+        if user is None or token.get("version") != user.token_version:
+            raise ValueError("Sessão encerrada. Entre novamente.")
+        return build_session(user)

@@ -1,10 +1,19 @@
 from django.db import models
 from django.utils import timezone
 
+METHOD_CHOICES = [
+    ("cash", "Dinheiro"),
+    ("card", "Cartão"),
+    ("pix", "Pix"),
+    ("transfer", "Transferência"),
+]
+
 
 class Payment(models.Model):
     """
-    Representa um pagamento de mensalidade de um usuário.
+    Mensalidade ou cobrança avulsa de um aluno.
+
+    "overdue" não é gravado: vencido é todo pagamento em aberto com due_date no passado.
     """
 
     STATUS_CHOICES = [
@@ -13,17 +22,16 @@ class Payment(models.Model):
         ("overdue", "Overdue"),
         ("cancelled", "Cancelled"),
     ]
-    METHOD_CHOICES = [
-        ("cash", "Cash"),
-        ("card", "Card"),
-        ("pix", "Pix"),
-        ("transfer", "Transfer"),
-    ]
+    OPEN = ("pending", "overdue")
 
     gym_id = models.IntegerField(db_index=True)
     user_id = models.IntegerField(db_index=True)
     modality_id = models.IntegerField(null=True, blank=True, db_index=True)
-    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    # Matrícula e mês que geraram a cobrança (vazios em cobranças avulsas)
+    enrollment_id = models.IntegerField(null=True, blank=True)
+    reference_month = models.DateField(null=True, blank=True)
+    discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    amount = models.DecimalField("valor a pagar, já com desconto", max_digits=10, decimal_places=2)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     payment_method = models.CharField(max_length=20, choices=METHOD_CHOICES, null=True, blank=True)
     due_date = models.DateField(null=True, blank=True)
@@ -36,32 +44,82 @@ class Payment(models.Model):
         app_label = "financial"
         verbose_name = "Payment"
         verbose_name_plural = "Payments"
+        ordering = ("-due_date", "-pk")
+        constraints = [
+            # Impede cobrar a mesma matrícula duas vezes no mês
+            models.UniqueConstraint(
+                fields=["enrollment_id", "reference_month"], name="unique_charge_per_month"
+            )
+        ]
 
     def __str__(self):
         return f"Payment #{self.pk} - {self.amount} ({self.status})"
 
 
+class Sale(models.Model):
+    """Venda de produtos. Em aberto (open) = fiado/conta do aluno."""
+
+    STATUS_CHOICES = [("open", "Em aberto"), ("paid", "Paga"), ("cancelled", "Cancelada")]
+
+    gym_id = models.IntegerField(db_index=True)
+    # Quem consumiu: aluno ou funcionário (gym.User). Vazio = venda de balcão.
+    customer_id = models.IntegerField(null=True, blank=True, db_index=True)
+    customer_name = models.CharField(max_length=255, null=True, blank=True)
+    seller_id = models.IntegerField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="paid")
+    payment_method = models.CharField(max_length=20, choices=METHOD_CHOICES, null=True, blank=True)
+    discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
+class SaleItem(models.Model):
+    sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="items")
+    product_id = models.IntegerField(db_index=True)
+    # Cópias do momento da venda: não mudam se o produto for editado
+    product_name = models.CharField(max_length=255)
+    category_name = models.CharField(max_length=100, null=True, blank=True)
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+
+
 class ProductTransaction(models.Model):
     """
-    Controle financeiro de produtos — entradas (compra/estoque) e saídas (venda).
-    Atualiza automaticamente o estoque do produto ao ser salvo.
+    Movimento de estoque. É um histórico: não se edita nem apaga, corrige-se com outro
+    movimento. Criado por financial.application.stock.move_stock.
     """
 
     TYPE_CHOICES = [
         ("entrada", "Entrada"),
         ("saida", "Saída"),
     ]
-    METHOD_CHOICES = [
-        ("cash", "Cash"),
-        ("card", "Card"),
-        ("pix", "Pix"),
-        ("transfer", "Transfer"),
+    REASON_CHOICES = [
+        ("compra", "Compra"),
+        ("venda", "Venda"),
+        ("estorno", "Estorno de venda"),
+        ("consumo", "Consumo interno"),
+        ("perda", "Perda ou vencimento"),
+        ("ajuste", "Ajuste de inventário"),
+        ("outros", "Outros"),
     ]
 
     gym_id = models.IntegerField(db_index=True)
     product_id = models.IntegerField(db_index=True)
+    # Quem consumiu ou retirou, quando informado
     user_id = models.IntegerField(null=True, blank=True, db_index=True)
+    sale = models.ForeignKey(
+        Sale, null=True, blank=True, on_delete=models.SET_NULL, related_name="movements"
+    )
+    created_by = models.IntegerField(null=True, blank=True)
     type = models.CharField(max_length=10, choices=TYPE_CHOICES)
+    reason = models.CharField(max_length=20, choices=REASON_CHOICES, default="outros")
     quantity = models.IntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     total = models.DecimalField(max_digits=10, decimal_places=2, editable=False)
@@ -73,24 +131,45 @@ class ProductTransaction(models.Model):
         app_label = "financial"
         verbose_name = "Product Transaction"
         verbose_name_plural = "Product Transactions"
+        ordering = ("-created_at", "-pk")
 
     def save(self, *args, **kwargs):
         self.total = self.quantity * self.unit_price
-
-        # Atualiza estoque do produto
-        from products.models import Product
-        try:
-            product = Product.objects.get(pk=self.product_id)
-            if self._state.adding:  # só na criação
-                if self.type == "entrada":
-                    product.stock += self.quantity
-                else:
-                    product.stock -= self.quantity
-                product.save(update_fields=["stock"])
-        except Product.DoesNotExist:
-            pass
-
         super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.type.capitalize()} #{self.pk} - Produto {self.product_id} ({self.quantity}x)"
+
+
+class Entry(models.Model):
+    """Lançamento avulso: contas a pagar (despesa) e a receber (receita)."""
+
+    TYPE_CHOICES = [("receita", "Receita"), ("despesa", "Despesa")]
+    STATUS_CHOICES = [("pending", "Em aberto"), ("paid", "Pago"), ("cancelled", "Cancelado")]
+    CATEGORY_CHOICES = [
+        ("aluguel", "Aluguel"),
+        ("salarios", "Salários"),
+        ("contas", "Água, luz e internet"),
+        ("equipamentos", "Equipamentos"),
+        ("manutencao", "Manutenção"),
+        ("impostos", "Impostos e taxas"),
+        ("marketing", "Marketing"),
+        ("eventos", "Eventos e campeonatos"),
+        ("outros", "Outros"),
+    ]
+
+    gym_id = models.IntegerField(db_index=True)
+    type = models.CharField(max_length=10, choices=TYPE_CHOICES)
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default="outros")
+    description = models.CharField(max_length=255)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    # Funcionário, quando for salário
+    user_id = models.IntegerField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    payment_method = models.CharField(max_length=20, choices=METHOD_CHOICES, null=True, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ("-due_date", "-pk")

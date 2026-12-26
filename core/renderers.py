@@ -14,11 +14,12 @@ class StandardRenderer(JSONRenderer):
                 "data": None,
                 "message": self._extract_message(data),
             }
+            if status_code == 400 and isinstance(data, dict):
+                wrapped["errors"] = data
         else:
-            wrapped = {
-                "data": data,
-                "message": "success",
-            }
+            wrapped = {"data": data, "message": "success"}
+            if isinstance(data, dict) and set(data) == {"results", "metadata"}:
+                wrapped.update(data=data["results"], metadata=data["metadata"])
 
         return super().render(wrapped, accepted_media_type, renderer_context)
 
