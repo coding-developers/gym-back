@@ -3,13 +3,26 @@
 API de gestão de academias de luta: academias, funcionários com permissões, alunos, modalidades e
 turmas, produtos, vendas e financeiro. Django 5.2, Django REST Framework e PostgreSQL.
 
-## Rodar
+## Rodar com Docker
 
 ```bash
-cp .env.example .env            # preencha SECRET_KEY e a senha do banco
-docker compose up --build       # aplica as migrações e sobe em http://localhost:8000
+cp .env.example .env            # preencha SECRET_KEY e DB_PASSWORD
+docker compose up -d --build    # sobe tudo e aplica as migrações
 docker compose exec web python manage.py criar_admin --email voce@exemplo.com --nome "Seu Nome"
 ```
+
+| Contêiner | Função |
+|---|---|
+| `academia_web` | API em http://localhost:8000 |
+| `academia_db` | PostgreSQL 15, em `localhost:5438` só para este computador |
+| `academia_mensalidades` | Gera as mensalidades do mês, uma vez por dia |
+| `academia_nginx` | Opcional: `docker compose --profile nginx up -d` |
+
+Para abrir o banco no DataGrip: host `localhost`, porta `5438`, e `DB_NAME`, `DB_USER` e `DB_PASSWORD`
+do `.env`. A senha só vale na criação do banco: mudar o `.env` depois não muda a senha dele.
+
+Depois de alterar o código, repita `docker compose up -d --build`. `docker compose down` desliga e
+mantém os dados; com `-v`, apaga banco e imagens.
 
 Documentação interativa em `/swagger/`. Testes: `python manage.py test --settings=core.settings_test`
 (usa SQLite; com `TEST_DB=postgres`, usa o banco do `.env` e inclui os testes de concorrência).
@@ -81,7 +94,8 @@ lista inteira. Vendas, financeiro e relatórios aceitam `start_date` e `end_date
 ## Regras que valem saber
 
 - Mensalidade = preço da modalidade menos o desconto da matrícula. `generate` não duplica cobranças.
-  Agende `python manage.py gerar_mensalidades` para rodar todo dia.
+  No Docker, o contêiner `academia_mensalidades` faz isso todo dia. Fora dele, agende
+  `python manage.py gerar_mensalidades`.
 - Vencimento 29, 30 ou 31 cai no último dia dos meses mais curtos. Sem dia definido, vence no dia 10.
 - O financeiro usa regime de caixa: conta o que foi pago, na data do pagamento.
 - Estoque nunca fica negativo. Cancelar a venda devolve os itens.
@@ -92,6 +106,7 @@ lista inteira. Vendas, financeiro e relatórios aceitam `start_date` e `end_date
 1. Faça backup do banco. As migrações `gym/0011` e `gym/0012`, anteriores a esta versão, apagam as
    matrículas antigas e o vínculo do usuário com a academia em bancos que ainda não passaram por elas.
 2. Gere uma `SECRET_KEY` nova: a antiga ficou exposta no histórico do Git.
-3. Rode `python manage.py migrate`. O `Dockerfile` não faz isso sozinho.
+3. Rode `python manage.py migrate`. A imagem só migra ao subir com `RUN_MIGRATIONS=1`, já ligado no `docker-compose.yml`.
 4. Rode `criar_admin`. Com `--assumir-academias`, o admin passa a ser dono das academias sem dono.
-5. Aponte `MEDIA_ROOT` para um volume persistente, ou as imagens somem a cada publicação.
+5. Rode `gerar_mensalidades` todo dia (ou use a mesma imagem com o comando `mensalidades`).
+6. Aponte `MEDIA_ROOT` para um volume persistente, ou as imagens somem a cada publicação.
