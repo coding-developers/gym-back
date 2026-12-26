@@ -189,3 +189,11 @@ class SessionTest(ApiTest):
         plain.refresh_from_db()
         self.assertNotEqual(plain.password, "senha123")
         self.assertEqual(User.objects.get(email="ana@t.com").password, before)
+
+
+class DocsTest(ApiTest):
+    def test_swagger_describes_every_route(self):
+        docs = APIClient().get("/swagger.json/")
+        self.assertEqual(docs.status_code, 200)
+        for path in ("/staff/", "/sales/", "/payments/generate/", "/reports/{name}/"):
+            self.assertIn(path, docs.content.decode())
