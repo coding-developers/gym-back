@@ -1,6 +1,8 @@
 from django.db import models
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.utils import timezone
-from datetime import date
+
+from gym.dates import next_due_date
 
 
 class User(models.Model):
@@ -18,18 +20,38 @@ class User(models.Model):
     ]
 
     # Referência por ID à company.Company (sem FK entre apps - DDD)
-    gym_id = models.IntegerField(db_index=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, null=True)
+    # Vazio para admins, que são donos de academias (Company.owner_id) e não pertencem a uma.
+    gym_id = models.IntegerField(null=True, blank=True, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
     full_name = models.CharField(max_length=255)
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES, null=True)
     document = models.CharField(max_length=255, null=True, blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
-    email = models.CharField(max_length=255, unique=True)
+    email = models.EmailField(max_length=255, null=True, blank=True)
     password = models.CharField(max_length=255)
+    # Muda ao trocar a senha ou desativar: invalida os tokens já emitidos.
+    token_version = models.IntegerField(default=0, editable=False)
     phone_number = models.CharField(max_length=20, null=True, blank=True)
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES, null=True, blank=True)
     avatar_url = models.CharField(max_length=500, null=True, blank=True)
-    day_of_payment = models.IntegerField(null=True, blank=True)
+    zip_code = models.CharField(max_length=9, null=True, blank=True)
+    street = models.CharField(max_length=255, null=True, blank=True)
+    number = models.CharField(max_length=20, null=True, blank=True)
+    complement = models.CharField(max_length=100, null=True, blank=True)
+    district = models.CharField(max_length=100, null=True, blank=True)
+    city = models.CharField(max_length=100, null=True, blank=True)
+    state = models.CharField(max_length=2, null=True, blank=True)
+    # Contato de emergência, responsável (menores de idade) e saúde
+    emergency_contact_name = models.CharField(max_length=255, null=True, blank=True)
+    emergency_contact_phone = models.CharField(max_length=20, null=True, blank=True)
+    guardian_name = models.CharField(max_length=255, null=True, blank=True)
+    guardian_document = models.CharField(max_length=20, null=True, blank=True)
+    guardian_phone = models.CharField(max_length=20, null=True, blank=True)
+    health_notes = models.TextField(null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
+    day_of_payment = models.IntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(31)]
+    )
     status_payment = models.CharField(max_length=20, choices=STATUS_PAYMENT_CHOICES, null=True, blank=True)
     next_date_payment = models.DateField(null=True, blank=True)
     last_date_payment = models.DateField(null=True, blank=True)
@@ -37,18 +59,20 @@ class User(models.Model):
     updated_at = models.DateTimeField(default=timezone.now)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_active_user_email",
+            )
+        ]
+
     def save(self, *args, **kwargs):
         self.updated_at = timezone.now()
+        self.email = self.email.strip().lower() if self.email else None
         if self.day_of_payment and not self.next_date_payment:
-            today = timezone.now().date()
-            year = today.year
-            month = today.month
-            if today.day > self.day_of_payment:
-                month += 1
-                if month > 12:
-                    month = 1
-                    year += 1
-            self.next_date_payment = date(year, month, self.day_of_payment)
+            self.next_date_payment = next_due_date(self.day_of_payment, timezone.localdate())
         super().save(*args, **kwargs)
 
     @property
@@ -65,10 +89,23 @@ class User(models.Model):
 
 class UserModality(models.Model):
     """
-    Relacionamento entre User e modalities.Modality via referência por ID (sem FK entre apps).
+    Matrícula do aluno em uma modalidade, com turma, desconto e graduação.
+    Referencia modalities.* por ID (sem FK entre apps).
     """
+
+    STATUS_CHOICES = [("active", "Ativa"), ("paused", "Trancada"), ("cancelled", "Cancelada")]
+    DISCOUNT_CHOICES = [("none", "Sem desconto"), ("percent", "Percentual"), ("fixed", "Valor fixo")]
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="user_modalities")
     modality_id = models.IntegerField(db_index=True)
+    class_group_id = models.IntegerField(null=True, blank=True, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
+    discount_type = models.CharField(max_length=10, choices=DISCOUNT_CHOICES, default="none")
+    discount_value = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    discount_reason = models.CharField(max_length=255, null=True, blank=True)
+    graduation = models.CharField("graduação/faixa", max_length=60, null=True, blank=True)
+    start_date = models.DateField(default=timezone.localdate)
+    end_date = models.DateField(null=True, blank=True)
 
     class Meta:
         unique_together = ("user", "modality_id")

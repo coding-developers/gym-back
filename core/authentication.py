@@ -23,4 +23,7 @@ class GymJWTAuthentication(JWTAuthentication):
         if user.status != "active":
             raise AuthenticationFailed("Usuário inativo.")
 
+        if validated_token.get("version") != user.token_version:
+            raise AuthenticationFailed("Sessão encerrada. Entre novamente.")
+
         return user

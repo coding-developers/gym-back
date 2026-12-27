@@ -1,64 +1,75 @@
 services:
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    build: .
+    image: academia-api
     container_name: academia_web
-    command: >
-      sh -c "python manage.py migrate &&
-             python manage.py collectstatic --noinput &&
-             gunicorn core.wsgi:application --bind 0.0.0.0:8000"
-    env_file:
-      - .env  
-    volumes:
-      - .:/app
-      - static_volume:/app/staticfiles
+    env_file: .env
+    environment: &app_env
+      # Dentro do Docker, a API fala com o banco pelo nome do serviço
+      DB_HOST: db
+      DB_PORT: "5432"
+      PORT: "8000"
+      RUN_MIGRATIONS: "1"
+      MEDIA_ROOT: /app/media
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy
-    networks:
-      - academia_network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  mensalidades:
+    image: academia-api
+    container_name: academia_mensalidades
+    command: ["mensalidades"]
+    init: true
+    env_file: .env
+    environment: *app_env
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
 
   db:
     image: postgres:15
     container_name: academia_db
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${DB_USER:-postgres} -d $${DB_NAME:-academia}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    env_file:
-      - .env 
     environment:
-      - POSTGRES_DB=${DB_NAME:-academia}
-      - POSTGRES_USER=${DB_USER:-postgres}
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-1234}
+      POSTGRES_DB: ${DB_NAME:-academia}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      TZ: America/Sao_Paulo
     ports:
-      - "5438:5432"
+      # Só este computador acessa (DataGrip): a porta não fica aberta na rede
+      - "127.0.0.1:${DB_EXPOSED_PORT:-5438}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-    networks:
-      - academia_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
+  # Opcional: docker compose --profile nginx up
   nginx:
-    image: nginx:1.25
+    image: nginx:1.27
     container_name: academia_nginx
+    profiles: ["nginx"]
     ports:
       - "80:80"
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf
-      - static_volume:/app/staticfiles
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - web
-    networks:
-      - academia_network
-
-networks:
-  academia_network:
-    driver: bridge
 
 volumes:
   pgdata:
-  static_volume:
+  media:

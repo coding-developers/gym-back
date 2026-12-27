@@ -30,3 +30,5 @@ staticfiles/
 *.swp
 *.swo
 .DS_Store
+
+!.env.example

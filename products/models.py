@@ -7,7 +7,9 @@ class Category(models.Model):
     Represents a product category in the Produtos bounded context.
     """
 
-    name = models.CharField(max_length=100, unique=True)
+    # Admin dono do tipo: vale para todas as academias dele
+    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
+    name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
@@ -16,6 +18,9 @@ class Category(models.Model):
         app_label = "products"
         verbose_name = "Category"
         verbose_name_plural = "Categories"
+        constraints = [
+            models.UniqueConstraint(fields=["owner_id", "name"], name="unique_category_per_owner")
+        ]
 
     def __str__(self):
         return self.name
@@ -44,9 +49,12 @@ class Product(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(null=True, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2)
+    cost_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Só muda por financial.application.stock.move_stock, que registra o motivo
     stock = models.IntegerField(default=0)
+    min_stock = models.PositiveIntegerField(default=0)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
-    sku = models.CharField(max_length=100, null=True, blank=True, unique=True)
+    sku = models.CharField(max_length=100, null=True, blank=True)
     image_url = models.CharField(max_length=255, null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
@@ -56,6 +64,13 @@ class Product(models.Model):
         app_label = "products"
         verbose_name = "Product"
         verbose_name_plural = "Products"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["gym_id", "sku"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_sku_per_gym",
+            )
+        ]
 
     def __str__(self):
         return self.name

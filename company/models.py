@@ -14,7 +14,19 @@ class Company(models.Model):
         ("suspended", "Suspended"),
     ]
 
+    # Admin dono da academia (gym.User). Sem dono, ninguém enxerga a academia.
+    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
     name = models.CharField(max_length=255)
+    legal_name = models.CharField("razão social", max_length=255, null=True, blank=True)
+    state_registration = models.CharField("inscrição estadual", max_length=30, null=True, blank=True)
+    municipal_registration = models.CharField("inscrição municipal", max_length=30, null=True, blank=True)
+    zip_code = models.CharField(max_length=9, null=True, blank=True)
+    street = models.CharField(max_length=255, null=True, blank=True)
+    number = models.CharField(max_length=20, null=True, blank=True)
+    complement = models.CharField(max_length=100, null=True, blank=True)
+    district = models.CharField(max_length=100, null=True, blank=True)
+    city = models.CharField(max_length=100, null=True, blank=True)
+    state = models.CharField(max_length=2, null=True, blank=True)
     document = models.CharField(max_length=20, null=True, blank=True)
     status = models.CharField(max_length=50, choices=STATUS_CHOICES, null=True, blank=True)
     email = models.EmailField(max_length=255)

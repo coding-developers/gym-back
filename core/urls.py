@@ -1,16 +1,19 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+from django.views.static import serve
 from django.conf import settings
 from django.conf.urls.static import static
 from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 
+from core.uploads import UploadView
+
 schema_view = get_schema_view(
     openapi.Info(
         title="Academia CRUD API",
         default_version="v1",
-        description="Documentação da API das academias — Arquitetura DDD (Companies, Students, Modalities, Financial, Administrative, Products)",
+        description="Documentação da API das academias — Arquitetura DDD (Academias, Alunos, Modalidades, Financeiro, Administrativo, Produtos)",
         terms_of_service="https://www.google.com/policies/terms/",
         contact=openapi.Contact(email="suporte@academia.com"),
         license=openapi.License(name="BSD License"),
@@ -22,7 +25,9 @@ schema_view = get_schema_view(
 
 
 urlpatterns = [
-    # Legacy routes (gym app)
+    path("api/uploads/", UploadView.as_view(), name="uploads"),
+    re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
+    # Usuários e alunos
     path("api/", include("gym.urls")),
     # DDD Bounded Context routes
     path("api/", include("company.urls")),
