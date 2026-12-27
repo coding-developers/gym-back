@@ -24,6 +24,8 @@ do `.env`. A senha só vale na criação do banco: mudar o `.env` depois não mu
 Depois de alterar o código, repita `docker compose up -d --build`. `docker compose down` desliga e
 mantém os dados; com `-v`, apaga banco e imagens.
 
+Para produção ou para mostrar ao cliente por ngrok, veja [PRODUCAO.md](PRODUCAO.md).
+
 Documentação interativa em `/swagger/`. Testes: `python manage.py test --settings=core.settings_test`
 (usa SQLite; com `TEST_DB=postgres`, usa o banco do `.env` e inclui os testes de concorrência).
 

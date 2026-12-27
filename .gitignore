@@ -32,3 +32,6 @@ staticfiles/
 .DS_Store
 
 !.env.example
+!.env.*.example
+backups/
+ngrok.yml

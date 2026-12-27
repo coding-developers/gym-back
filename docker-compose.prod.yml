@@ -1,0 +1,138 @@
+# Sistema completo: painel, API, mensalidades e banco. Só o painel recebe acesso de fora.
+# Os perfis (COMPOSE_PROFILES no arquivo .env) escolhem como:
+#   dominio = servidor próprio, com HTTPS automático e backup diário
+#   ngrok   = link temporário para o cliente testar, a partir deste computador
+x-comum: &comum
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-api: &api
+  SECRET_KEY: ${SECRET_KEY:?defina SECRET_KEY}
+  DEBUG: "False"
+  DB_NAME: academia
+  DB_USER: academia
+  DB_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD}
+  DB_HOST: db
+  DB_PORT: "5432"
+  # A API só é chamada pelo painel, dentro da rede do Docker
+  ALLOWED_HOSTS: web
+  NUM_PROXIES: "1"
+  RUN_MIGRATIONS: "1"
+  MEDIA_ROOT: /app/media
+  PORT: "8000"
+
+services:
+  painel:
+    <<: *comum
+    build: ${PAINEL_DIR:-../gym-painel}
+    image: academia-painel:producao
+    environment:
+      API_URL: http://web:8000
+    depends_on:
+      web: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  web:
+    <<: *comum
+    build: .
+    image: academia-api:producao
+    environment: *api
+    volumes:
+      - media:/app/media
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  mensalidades:
+    <<: *comum
+    image: academia-api:producao
+    command: ["mensalidades"]
+    init: true
+    environment: *api
+    depends_on:
+      web: { condition: service_healthy }
+
+  db:
+    <<: *comum
+    image: postgres:15
+    environment:
+      POSTGRES_DB: academia
+      POSTGRES_USER: academia
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: America/Sao_Paulo
+    ports:
+      # Só a própria máquina acessa. De fora, o DataGrip entra por túnel SSH
+      - "127.0.0.1:${DB_EXPOSED_PORT:-5439}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academia -d academia"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    <<: *comum
+    image: caddy:2-alpine
+    profiles: ["dominio"]
+    environment:
+      DOMINIO: ${DOMINIO:-}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./producao/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      painel: { condition: service_healthy }
+
+  backup:
+    <<: *comum
+    image: postgres:15
+    profiles: ["dominio"]
+    init: true
+    command: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: academia
+      PGUSER: academia
+      PGPASSWORD: ${DB_PASSWORD}
+      DIAS: ${BACKUP_DIAS:-14}
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./producao/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      # nocopy: sem isso, a pasta nasce com dono root e a API não consegue gravar imagens
+      - type: volume
+        source: media
+        target: /media
+        read_only: true
+        volume: { nocopy: true }
+    depends_on:
+      web: { condition: service_healthy }
+
+  ngrok:
+    <<: *comum
+    image: ngrok/ngrok:3
+    profiles: ["ngrok"]
+    # Sem inspeção: ela guardaria as senhas digitadas no login
+    command: ["http", "painel:3000", "--config", "/etc/ngrok.yml", "--inspect=false", "--log", "stdout"]
+    volumes:
+      # Usa a conta já configurada no ngrok deste computador, sem copiar o token
+      - ${NGROK_CONFIG:-./ngrok.yml}:/etc/ngrok.yml:ro
+    depends_on:
+      painel: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  media:
+  caddy:

@@ -13,3 +13,7 @@ Dockerfile
 docker-compose*.yml
 README.md
 e up*
+backups
+producao
+PRODUCAO.md
+ngrok.yml

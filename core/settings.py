@@ -122,6 +122,14 @@ REST_FRAMEWORK = {
     "NUM_PROXIES": config("NUM_PROXIES", default=1, cast=int),
 }
 
+# Sem isto, com DEBUG desligado, a causa dos erros 500 não aparece em lugar nenhum
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"django": {"handlers": ["console"], "level": "WARNING", "propagate": False}},
+}
+
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
