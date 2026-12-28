@@ -119,3 +119,17 @@ class UserModality(models.Model):
 
     class Meta:
         unique_together = ("user", "modality_id")
+
+
+class Graduation(models.Model):
+    """Histórico de faixas. Nasce de toda mudança em UserModality.graduation."""
+
+    enrollment = models.ForeignKey(UserModality, on_delete=models.CASCADE, related_name="graduations")
+    name = models.CharField(max_length=60)
+    date = models.DateField(default=timezone.localdate)
+    notes = models.CharField(max_length=255, blank=True, default="")
+    # Quem mudou. O nome é copiado: continua no histórico se a pessoa sair
+    by_name = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ("-date", "-pk")

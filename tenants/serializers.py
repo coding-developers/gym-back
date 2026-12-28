@@ -6,7 +6,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from gym.models import User
-from gym.serializers import check_email_available, check_password_strength
+from gym.serializers import check_email_available, check_password_strength, check_username
 
 from .models import Tenant
 
@@ -41,14 +41,8 @@ class AdminSerializer(serializers.ModelSerializer):
         return check_email_available(value, getattr(self.instance, "pk", None))
 
     def validate_username(self, value):
-        value = (value or "").strip().lower() or None
-        if value and not re.fullmatch(r"[a-z0-9._-]{3,40}", value):
-            raise serializers.ValidationError("Use de 3 a 40 letras sem acento, números, ponto, hífen ou _.")
         tenant_id = self.instance.tenant_id if self.instance else self.context.get("tenant_id")
-        same = User.objects.filter(username=value, tenant_id=tenant_id, deleted_at__isnull=True)
-        if value and tenant_id and same.exclude(pk=getattr(self.instance, "pk", None)).exists():
-            raise serializers.ValidationError("Este usuário já existe neste cliente.")
-        return value
+        return check_username(value, tenant_id, getattr(self.instance, "pk", None))
 
     def validate(self, attrs):
         if not any(attrs.get(f, getattr(self.instance, f, None)) for f in ("username", "email")):

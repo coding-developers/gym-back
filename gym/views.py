@@ -1,13 +1,16 @@
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
 
 from core.access import GymScopedViewSet, has_perm, requested_gym_ids
 from core.renderers import DestroyMixin
 from financial.models import Payment
 
-from .models import User, UserModality
-from .serializers import EnrollmentSerializer, UserSerializer
+from .enrollments import enroll
+from .models import Graduation, User, UserModality
+from .serializers import EnrollmentSerializer, GraduateSerializer, GraduationSerializer, UserSerializer
 
 
 class StudentViewSet(DestroyMixin, GymScopedViewSet):
@@ -72,6 +75,13 @@ class StudentViewSet(DestroyMixin, GymScopedViewSet):
         User.objects.filter(pk=instance.pk).update(deleted_at=now, status="inactive")
 
 
+    @action(detail=True, methods=["get"])
+    def graduations(self, request, pk=None):
+        """Histórico de faixas do aluno, da mais nova para a mais antiga."""
+        rows = Graduation.objects.filter(enrollment__user=self.get_object())
+        return Response(GraduationSerializer(rows, many=True).data)
+
+
 class UserViewSet(StudentViewSet):
     """
     Rota antiga usada pelo painel. Lista alunos e, com funcionarios.ver, também os
@@ -94,7 +104,7 @@ class EnrollmentViewSet(DestroyMixin, GymScopedViewSet):
     area = "alunos"
     queryset = UserModality.objects.select_related("user").order_by("pk")
     serializer_class = EnrollmentSerializer
-    action_permissions = {"create": "alunos.editar", "destroy": "alunos.editar"}
+    action_permissions = {"create": "alunos.editar", "destroy": "alunos.editar", "graduate": "alunos.ver"}
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -109,6 +119,24 @@ class EnrollmentViewSet(DestroyMixin, GymScopedViewSet):
                     raise ValidationError({name: ["Informe um número."]})
                 qs = qs.filter(**{name: value})
         return qs
+
+    @action(detail=True, methods=["post"])
+    def graduate(self, request, pk=None):
+        """Muda a faixa e registra no histórico. Vale alunos.graduar ou alunos.editar."""
+        if not (has_perm(request.user, "alunos.graduar") or has_perm(request.user, "alunos.editar")):
+            self.permission_denied(request, "Você não tem a permissão alunos.graduar.")
+        data = GraduateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        enrollment, values = self.get_object(), data.validated_data
+        if enrollment.status == "cancelled":
+            raise ValidationError({"graduation": ["Esta matrícula está cancelada."]})
+        if enrollment.graduation == values["graduation"]:
+            raise ValidationError({"graduation": ["O aluno já está nesta graduação."]})
+        enrollment = enroll(
+            enrollment.user, enrollment.modality_id, by=request.user, graduation=values["graduation"],
+            promotion={"date": values.get("date") or timezone.localdate(), "notes": values.get("notes") or ""},
+        )
+        return Response(self.get_serializer(enrollment).data)
 
     def perform_destroy(self, instance):
         instance.status, instance.end_date = "cancelled", timezone.localdate()

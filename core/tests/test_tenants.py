@@ -8,9 +8,11 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.management import CommandError, call_command
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from company.models import Company
+from financial.models import Checkout, GatewayAccount, OnlinePayment
 from gym.models import User
 from products.models import Category
 from tenants.models import Tenant
@@ -147,9 +149,6 @@ class TenantTest(ApiTest):
             self.central, f"{url}{mine.pk}/", {"username": None}).json()["errors"])
         self.ok(self.patch(self.central, f"{url}{mine.pk}/", {"username": "", "email": "caio@dojo.com"}))
         self.ok(self.enter("caio@dojo.com", "dojo.com"))
-        student = self.new_student(username="invasor")
-        self.assertNotIn("username", student)
-        self.assertIsNone(User.objects.get(pk=student["id"]).username)
 
     def test_billing(self):
         ana = Tenant.objects.get(domain="ana.t.com")
@@ -166,6 +165,8 @@ class TenantTest(ApiTest):
             group = {"name": "Noite", "weekdays": ["seg"], "start_time": "19:00", "end_time": "20:00"}
             modality = self.new_modality(client, gym, class_groups=[group])
             student = self.new_student(client, gym, avatar_url=url, modality_ids=[modality["id"]])
+            enrollment = student["enrollments"][0]["id"]
+            self.ok(self.post(client, f"enrollments/{enrollment}/graduate/", {"graduation": "Azul"}))
             category = self.ok(self.post(client, "categories/", {"name": "Bebidas"}))
             product = self.new_product(client, gym, category=category["id"], image_url=url)
             self.ok(self.post(client, "roles/", {"name": "Recepção", "permissions": ["alunos.ver"]}))
@@ -173,8 +174,13 @@ class TenantTest(ApiTest):
             self.ok(self.post(client, "sales/", {
                 "gym_id": gym, "customer_id": student["id"], "status": "open",
                 "items": [{"product_id": product["id"], "quantity": 1}]}))
-            self.ok(self.post(client, "payments/", {
+            payment = self.ok(self.post(client, "payments/", {
                 "gym_id": gym, "user_id": student["id"], "amount": "10.00", "due_date": "2027-01-01"}))
+            GatewayAccount.objects.create(gym_id=gym, access_token="x", token_hint="x")
+            checkout = Checkout.objects.create(
+                gym_id=gym, payment_id=payment["id"], reference=f"r{gym}", amount=10, url="https://x",
+                expires_at=timezone.now())
+            OnlinePayment.objects.create(gym_id=gym, checkout=checkout, provider_id="1", status="approved", amount=10)
             self.ok(self.post(client, "entries/", {
                 "gym_id": gym, "type": "despesa", "description": "Luz", "amount": "5.00", "due_date": "2027-01-01"}))
 

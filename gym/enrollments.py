@@ -3,13 +3,16 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from gym.models import UserModality
+from gym.models import Graduation, UserModality
 from modalities.models import ClassGroup, Modality
 
 
 @transaction.atomic
-def enroll(user, modality_id, **data):
-    """Cria, altera ou reativa a matrícula do aluno na modalidade."""
+def enroll(user, modality_id, by=None, promotion=None, **data):
+    """
+    Cria, altera ou reativa a matrícula do aluno na modalidade. Mudança de faixa entra no
+    histórico em nome de "by"; promotion traz a data e a observação dela.
+    """
     modality = (
         Modality.objects.select_for_update()  # segura a contagem de vagas
         .filter(pk=modality_id, gym_id=user.gym_id, deleted_at__isnull=True).first()
@@ -24,6 +27,7 @@ def enroll(user, modality_id, **data):
     elif enrollment.status == "cancelled" and data.get("status", "active") == "active":
         data.setdefault("start_date", timezone.localdate())
         enrollment.end_date = None
+    old_graduation = enrollment.graduation
     data.setdefault("status", "active" if enrollment.status == "cancelled" else enrollment.status)
     for field, value in data.items():
         setattr(enrollment, field, value)
@@ -54,12 +58,19 @@ def enroll(user, modality_id, **data):
                 and others.filter(class_group_id=group.pk).count() >= group.max_capacity
             ):
                 raise ValidationError({"class_group_id": [f"A turma {group.name} não tem vagas."]})
+    is_new = enrollment.pk is None
     enrollment.save()
+    if enrollment.graduation and enrollment.graduation != old_graduation:
+        Graduation.objects.create(
+            enrollment=enrollment, name=enrollment.graduation, by_name=by.full_name if by else "",
+            # A faixa com que o aluno chegou vale desde a matrícula
+            **(promotion or {"date": enrollment.start_date if is_new else timezone.localdate()}),
+        )
     return enrollment
 
 
 @transaction.atomic
-def sync_enrollments(user, items):
+def sync_enrollments(user, items, by=None):
     """Deixa o aluno matriculado exatamente nas modalidades informadas."""
     ids = [item.get("modality_id") for item in items]
     if None in ids:
@@ -70,4 +81,4 @@ def sync_enrollments(user, items):
         status="cancelled", end_date=timezone.localdate()
     )
     for item in items:
-        enroll(user, **item)
+        enroll(user, by=by, **item)

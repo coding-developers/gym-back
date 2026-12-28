@@ -15,7 +15,8 @@ CRUD = ("ver", "criar", "editar", "excluir")
 AREAS = {
     "academias": ("ver", "editar"),
     "funcionarios": CRUD,
-    "alunos": CRUD,
+    # graduar: mudar a faixa sem poder mexer no resto do cadastro
+    "alunos": (*CRUD, "graduar"),
     "modalidades": CRUD,
     "produtos": CRUD,
     "estoque": ("ver", "criar"),
@@ -89,6 +90,13 @@ class IsAdmin(BasePermission):
 
     def has_permission(self, request, view):
         return getattr(request.user, "level", None) == "admin"
+
+
+class IsStudent(BasePermission):
+    message = "Esta área é do aluno."
+
+    def has_permission(self, request, view):
+        return getattr(request.user, "level", None) == "client"
 
 
 class AreaPermission(BasePermission):

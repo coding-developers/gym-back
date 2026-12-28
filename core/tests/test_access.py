@@ -10,7 +10,7 @@ from .base import PASSWORD, ApiTest
 PRIVATE = [
     "users", "students", "enrollments", "staff", "roles", "companies", "modalities", "products",
     "categories", "sales", "payments", "product-transactions", "entries", "payments/summary",
-    "payments/transactions", "dashboard", "permissions", "auth/me", "reports/financeiro",
+    "online-payments/review", "payments/transactions", "dashboard", "permissions", "auth/me", "reports/financeiro",
 ]
 
 

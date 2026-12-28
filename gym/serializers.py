@@ -1,6 +1,7 @@
+import re
 from decimal import Decimal
 
-from django.contrib.auth.hashers import make_password
+from django.contrib.auth.hashers import is_password_usable, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -11,7 +12,7 @@ from core.access import GymScopedSerializer
 from core.validators import validate_cpf
 
 from .enrollments import enroll, sync_enrollments
-from .models import User, UserModality
+from .models import Graduation, User, UserModality
 
 
 def check_password_strength(password):
@@ -28,6 +29,33 @@ def check_email_available(email, exclude_pk=None):
     if email and taken.exclude(pk=exclude_pk).exists():
         raise serializers.ValidationError("Este e-mail já está em uso.")
     return email
+
+
+def check_username(value, tenant_id, exclude_pk=None):
+    value = (value or "").strip().lower() or None
+    if value and not re.fullmatch(r"[a-z0-9._-]{3,40}", value):
+        raise serializers.ValidationError("Use de 3 a 40 letras sem acento, números, ponto, hífen ou _.")
+    same = User.objects.filter(username=value, tenant_id=tenant_id, deleted_at__isnull=True)
+    if value and tenant_id and same.exclude(pk=exclude_pk).exists():
+        raise serializers.ValidationError("Este usuário já existe.")
+    return value
+
+
+class GraduateSerializer(serializers.Serializer):
+    graduation = serializers.CharField(max_length=60)
+    date = serializers.DateField(required=False)
+    notes = serializers.CharField(max_length=255, required=False, allow_blank=True, allow_null=True)
+
+    def validate_date(self, value):
+        if value > timezone.localdate():
+            raise serializers.ValidationError("A data está no futuro.")
+        return value
+
+
+class GraduationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Graduation
+        fields = ("id", "enrollment", "name", "date", "notes", "by_name")
 
 
 class EnrollmentSerializer(serializers.ModelSerializer):
@@ -68,10 +96,12 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        return enroll(validated_data.pop("user"), **validated_data)
+        return enroll(validated_data.pop("user"), by=self.context["request"].user, **validated_data)
 
     def update(self, instance, validated_data):
-        return enroll(instance.user, modality_id=instance.modality_id, **validated_data)
+        return enroll(
+            instance.user, modality_id=instance.modality_id, by=self.context["request"].user, **validated_data
+        )
 
 
 class StudentEnrollmentSerializer(EnrollmentSerializer):
@@ -95,7 +125,7 @@ class UserSerializer(GymScopedSerializer):
 
     class Meta:
         model = User
-        exclude = ("token_version", "tenant_id", "username")
+        exclude = ("token_version", "tenant_id")
         read_only_fields = (
             "status_payment", "next_date_payment", "last_date_payment",
             "created_at", "updated_at", "deleted_at",
@@ -114,6 +144,7 @@ class UserSerializer(GymScopedSerializer):
         if instance.level == "client":
             late = getattr(instance, "has_late_payment", False)
             data["status_payment"] = "overdue" if late else "active"
+            data["has_access"] = is_password_usable(instance.password)
         return data
 
     def validate_level(self, value):
@@ -123,6 +154,11 @@ class UserSerializer(GymScopedSerializer):
 
     def validate_email(self, value):
         return check_email_available(value, getattr(self.instance, "pk", None))
+
+    def validate_username(self, value):
+        return check_username(
+            value, self.context["request"].user.tenant_id, getattr(self.instance, "pk", None)
+        )
 
     def validate_document(self, value):
         return validate_cpf(value)
@@ -150,6 +186,10 @@ class UserSerializer(GymScopedSerializer):
             )
         if attrs.get("password"):
             check_password_strength(attrs["password"])
+            if not (self.current(attrs, "username") or self.current(attrs, "email")):
+                raise serializers.ValidationError(
+                    {"username": ["Para o aluno entrar, informe um usuário ou um e-mail."]}
+                )
         return attrs
 
     @transaction.atomic
@@ -161,7 +201,7 @@ class UserSerializer(GymScopedSerializer):
         validated_data["tenant_id"] = self.context["request"].user.tenant_id
         user = User.objects.create(**validated_data)
         if enrollments:
-            sync_enrollments(user, enrollments)
+            sync_enrollments(user, enrollments, by=self.context["request"].user)
         return user
 
     @transaction.atomic
@@ -176,7 +216,7 @@ class UserSerializer(GymScopedSerializer):
             instance.next_date_payment = None  # recalculado com o novo dia
         user = super().update(instance, validated_data)
         if enrollments is not None:
-            sync_enrollments(user, enrollments)
+            sync_enrollments(user, enrollments, by=self.context["request"].user)
         from financial.application.billing import refresh_student_dates
 
         refresh_student_dates(user.pk)

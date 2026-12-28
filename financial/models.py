@@ -56,6 +56,55 @@ class Payment(models.Model):
         return f"Payment #{self.pk} - {self.amount} ({self.status})"
 
 
+class GatewayAccount(models.Model):
+    """Conta do Mercado Pago da academia: o dinheiro cai direto nela."""
+
+    gym_id = models.IntegerField(unique=True)
+    # Cifrado por financial.secrets; nunca sai pela API
+    access_token = models.TextField()
+    token_hint = models.CharField(max_length=8)
+    # Conta de teste: só ela pode dar baixa com pagamento fictício
+    test_mode = models.BooleanField(default=False)
+    connected_at = models.DateTimeField(default=timezone.now)
+
+
+class Checkout(models.Model):
+    """Página de pagamento aberta para uma cobrança."""
+
+    gym_id = models.IntegerField(db_index=True)
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="checkouts")
+    reference = models.CharField(max_length=32, unique=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    url = models.URLField(max_length=500)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class OnlinePayment(models.Model):
+    """Pagamento feito no Mercado Pago e o que o sistema fez com ele."""
+
+    OUTCOME_CHOICES = [
+        ("", "Sem efeito"), ("settled", "Deu baixa"), ("review", "Para conferir"), ("reviewed", "Conferido"),
+    ]
+
+    gym_id = models.IntegerField(db_index=True)
+    checkout = models.ForeignKey(Checkout, on_delete=models.CASCADE, related_name="online_payments")
+    provider_id = models.CharField(max_length=40)
+    status = models.CharField(max_length=30)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    refunded = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(max_length=10, choices=OUTCOME_CHOICES, blank=True, default="")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ("-pk",)
+        constraints = [
+            models.UniqueConstraint(fields=["gym_id", "provider_id"], name="unique_online_payment"),
+        ]
+
+
 class Sale(models.Model):
     """Venda de produtos. Em aberto (open) = fiado/conta do aluno."""
 

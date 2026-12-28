@@ -55,6 +55,15 @@ repositórios e repita o `up -d --build`, que aplica as migrações.
 **DataGrip:** ative o túnel SSH com os dados do servidor e conecte em `localhost`, porta `5439`, banco e usuário
 `academia`, com a `DB_PASSWORD`.
 
+## Pagamento online (Mercado Pago)
+
+Cada academia conecta a própria conta: Academias > ícone de cartão > Access Token de produção. Não há nada para
+configurar no servidor nem no painel do Mercado Pago: o endereço de aviso vai em cada cobrança.
+
+- Precisa de HTTPS. Sem ele, o aluno paga, mas a baixa só sai quando ele toca em "Já paguei" ou na conferência diária.
+- Trocar a `SECRET_KEY` desconecta as contas: conecte de novo.
+- Antes de liberar aos alunos, faça um pagamento real de valor baixo e confira a baixa.
+
 ## Backup
 
 No servidor, uma cópia do banco e das imagens vai para `backups/` ao subir e depois a cada dia, por 14 dias.

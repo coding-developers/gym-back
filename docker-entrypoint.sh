@@ -15,6 +15,7 @@ case "$1" in
   mensalidades)
     while true; do
       python manage.py gerar_mensalidades || echo "Falhou agora. Nova tentativa amanhã."
+      python manage.py conferir_pagamentos || echo "Conferência falhou. Nova tentativa amanhã."
       sleep 86400 &
       wait $!
     done

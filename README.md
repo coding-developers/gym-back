@@ -62,6 +62,12 @@ Um funcionário não concede permissão que não tem, nem altera o próprio cada
 | Rota | Uso |
 |---|---|
 | `POST /auth/login/`, `/auth/refresh/`, `/auth/logout/`, `/auth/change-password/`, `GET /auth/me/` | Sessão. O login recebe `login` (usuário ou e-mail) e `password`. Login e `me` devolvem `permissions` e `gyms` |
+| `GET`/`PATCH /me/`, `GET /me/payments/`, `/me/purchases/` | Área do aluno: só o que é dele. Altera só contato e endereço |
+| `POST /me/payments/{id}/checkout/`, `/sync/` | Abre a página do Mercado Pago e confere se o pagamento caiu |
+| `POST /enrollments/{id}/graduate/`, `GET /students/{id}/graduations/` | Mudança de faixa (`alunos.graduar` ou `alunos.editar`) e histórico |
+| `/gateway/{gym_id}/` | Só o admin: conecta a conta do Mercado Pago da academia. O token fica cifrado e nunca é devolvido |
+| `/online-payments/review/` | Pagamentos online que precisam de decisão: em dobro, valor diferente, devolvidos |
+| `POST /webhooks/mercadopago/{referência}/` | Aviso do Mercado Pago. Só dispara a consulta do pagamento; nada do corpo é aceito como verdade |
 | `/tenants/`, `/tenants/{id}/admins/` | Só a central: clientes e os administradores deles. `DELETE` apaga tudo do cliente e exige o domínio em `confirm` |
 | `GET /brand/` | Marca do cliente em `X-Tenant`, sem sessão |
 | `/companies/` | Academias: CNPJ, razão social, inscrições, endereço, logo |
