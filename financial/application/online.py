@@ -72,7 +72,7 @@ def open_checkout(payment, person, origin, email=""):
     now = timezone.now()
     current = payment.checkouts.filter(
         amount=payment.amount, expires_at__gt=now + timedelta(minutes=10)
-    ).order_by("-pk").first()
+    ).exclude(order_id="").order_by("-pk").first()  # sem order: página da API antiga, que não dá baixa
     if current:
         return current
     email = email or person.email

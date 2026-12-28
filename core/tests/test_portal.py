@@ -313,6 +313,10 @@ class PortalTest(ApiTest):
             Checkout.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
             self.ok(self.checkout())
             self.assertEqual(len(fake.sent), 3)
+            Checkout.objects.filter(order_id=fake.order_id(3)).update(order_id="")  # aberta pela API antiga
+            self.ok(self.checkout())
+            self.ok(self.post(self.student, f"me/payments/{self.charge['id']}/sync/"))
+            self.assertEqual(len(fake.sent), 4)
             fake.pay(1)  # pagou o valor antigo
             self.ok(self.notify(fake.order_id(1)))
             self.assertNotEqual(self.status(), "paid")
