@@ -30,20 +30,21 @@ class GatewayView(APIView):
             raise NotFound("Academia não encontrada.")
         return GatewayAccount.objects.filter(gym_id=gym_id).first()
 
-    def describe(self, account):
+    def describe(self, gym_id, account):
         return Response({
+            "notice_path": f"/avisos/mercadopago/{online.notice_key(gym_id)}",
             "connected": bool(account), "token_hint": account and account.token_hint,
             "test_mode": bool(account and account.test_mode), "connected_at": account and account.connected_at,
         })
 
     def get(self, request, gym_id):
-        return self.describe(self.check(gym_id))
+        return self.describe(gym_id, self.check(gym_id))
 
     def post(self, request, gym_id):
         self.check(gym_id)
         data = GatewaySerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        return self.describe(online.connect(
+        return self.describe(gym_id, online.connect(
             gym_id, data.validated_data["access_token"], data.validated_data["test_mode"]
         ))
 
@@ -51,7 +52,7 @@ class GatewayView(APIView):
         account = self.check(gym_id)
         if account:
             account.delete()
-        return self.describe(None)
+        return self.describe(gym_id, None)
 
 
 class ReviewView(APIView):
@@ -96,12 +97,20 @@ class MyPaymentView(APIView):
         return get_object_or_404(Payment, pk=pk, user_id=user.pk, gym_id=user.gym_id)
 
 
+class PayerSerializer(serializers.Serializer):
+    # Só para quem não tem e-mail no cadastro; não fica guardado
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
+
+
 class CheckoutView(MyPaymentView):
     """Abre a página de pagamento do Mercado Pago para uma cobrança do aluno."""
 
     def post(self, request, pk):
         origin = request.headers.get("X-Panel-Origin", "")
-        return Response({"url": online.open_checkout(self.get_payment(pk), request.user, origin).url})
+        data = PayerSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        checkout = online.open_checkout(self.get_payment(pk), request.user, origin, data.validated_data["email"])
+        return Response({"url": checkout.url})
 
 
 class SyncView(MyPaymentView):
@@ -120,24 +129,25 @@ class SyncView(MyPaymentView):
 
 class WebhookView(APIView):
     """
-    Aviso do Mercado Pago. Não exige sessão: o endereço tem uma referência secreta e o aviso só
-    dispara a consulta do pagamento no próprio Mercado Pago.
+    Aviso do Mercado Pago. Não exige sessão: o endereço tem a chave secreta da academia e o aviso só
+    dispara a consulta da order no próprio Mercado Pago.
     """
 
     authentication_classes = []
     permission_classes = [AllowAny]
 
-    def post(self, request, reference):
-        checkout = get_object_or_404(Checkout, reference=reference)
+    def post(self, request, key):
+        if online.gym_of_notice(key) is None:
+            raise NotFound("Endereço de aviso desconhecido.")
         body = request.data if isinstance(request.data, dict) else {}
         inner = body.get("data") if isinstance(body.get("data"), dict) else {}
-        kind = body.get("type") or request.query_params.get("type") or request.query_params.get("topic")
-        provider_id = str(inner.get("id") or request.query_params.get("data.id") or request.query_params.get("id") or "")
-        if kind != "payment" or not provider_id.isascii() or not provider_id.isdigit():
-            return Response(None)
-        try:
-            online.sync(checkout, provider_id)
-        except GatewayError as error:
-            if error.status != 404:  # 404: aviso de simulação, com número que não existe
+        order_id = str(inner.get("id") or request.query_params.get("data.id") or "")
+        # Simulações e vendas que a academia fez por fora do sistema não têm página aqui
+        # Academias que dividem a mesma conta recebem os avisos pelo endereço de uma delas
+        checkout = order_id and Checkout.objects.filter(order_id=order_id).first()
+        if checkout:
+            try:
+                online.sync(checkout)
+            except GatewayError:
                 raise online.GatewayUnavailable()  # o Mercado Pago tenta de novo
         return Response(None)

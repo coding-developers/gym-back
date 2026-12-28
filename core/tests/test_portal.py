@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from financial import mercadopago as mp
+from financial.application.online import notice_key
 from financial.models import Checkout, GatewayAccount, OnlinePayment, Payment
 from gym.models import Graduation, User
 
@@ -18,31 +19,47 @@ ORIGIN = {"HTTP_X_PANEL_ORIGIN": "https://ana.t.com"}
 
 
 class FakeMercadoPago:
-    """Responde como a API: guarda as páginas criadas e os pagamentos feitos."""
+    """Responde como a API de Orders: guarda as orders criadas e o que aconteceu com elas."""
 
     def __init__(self):
-        self.preferences, self.payments, self.down = [], {}, None
+        self.sent, self.orders, self.down, self.prefix = [], {}, None, "ORD"
 
-    def __call__(self, token, method, path, body=None, params=None):
-        if self.down or token != TOKEN:
-            raise mp.GatewayError(self.down if self.down != "rede" else None) if self.down else mp.GatewayError(401)
-        if path == "/checkout/preferences":
-            self.preferences.append(body)
-            return {"id": "1", "init_point": f"https://mp.test/{body['external_reference']}"}
-        if path == "/v1/payments/search":
-            return {"results": [p for p in self.payments.values() if p["external_reference"] == params["external_reference"]]}
-        found = self.payments.get(path.split("/")[-1])
+    def __call__(self, token, method, path, body=None, params=None, key=None):
+        if self.down:
+            raise mp.GatewayError(self.down if self.down != "rede" else None)
+        if token != TOKEN:
+            raise mp.GatewayError(403)
+        if (method, path) == ("POST", "/v1/orders"):
+            if "recusado" in body["payer"]["email"]:
+                raise mp.GatewayError(400, '{"errors":[{"code":"property_value","details":["payer.email"]}]}')
+            assert key and body["total_amount"] == body["items"][0]["unit_price"]
+            self.sent.append(body)
+            order_id = f"{self.prefix}{len(self.sent):026d}"
+            self.orders[order_id] = {
+                "id": order_id, "status": "created", "status_detail": "created", "currency": "BRL",
+                "external_reference": body["external_reference"], "total_amount": body["total_amount"],
+                "checkout_url": f"https://mp.test/{order_id}",
+            }
+            return self.orders[order_id]
+        if path == "/v1/orders":
+            assert {"begin_date", "end_date"} <= set(params)
+            return {"data": []}
+        found = self.orders.get(path.split("/")[-1])
         if not found:
             raise mp.GatewayError(404)
         return found
 
-    def pay(self, pk, reference=None, amount=180, **extra):
-        self.payments[str(pk)] = {
-            "id": pk, "status": "approved", "transaction_amount": amount, "currency_id": "BRL", "live_mode": True,
-            "external_reference": reference or self.preferences[-1]["external_reference"],
-            "payment_type_id": "bank_transfer", "date_approved": "2026-12-20T10:00:00.000-04:00",
-            "transaction_amount_refunded": 0, **extra,
-        }
+    def order_id(self, number=None):
+        return list(self.orders)[(number or len(self.orders)) - 1]
+
+    def pay(self, number=None, amount="180.00", kind=("pix", "bank_transfer"), status="processed", refund=None, **extra):
+        self.orders[self.order_id(number)].update({
+            "status": status, "total_paid_amount": amount, "last_updated_date": "2026-12-20T14:00:00.045317772Z",
+            "transactions": {
+                "payments": [{"id": "PAY1", "status": status, "payment_method": {"id": kind[0], "type": kind[1]}}],
+                "refunds": [{"id": "REF1", "status": "processed", "amount": refund}] if refund else [],
+            }, **extra,
+        })
 
 
 @contextmanager
@@ -70,12 +87,13 @@ class PortalTest(ApiTest):
     def connect(self, **extra):
         return self.post(self.ana, f"gateway/{self.gym}/", {"access_token": TOKEN, **extra})
 
-    def checkout(self, client=None):
-        return (client or self.student).post(f"/api/me/payments/{self.charge['id']}/checkout/", **ORIGIN)
+    def checkout(self, client=None, email="lia@t.com"):
+        return (client or self.student).post(
+            f"/api/me/payments/{self.charge['id']}/checkout/", {"email": email}, format="json", **ORIGIN)
 
-    def notify(self, fake, pk, reference=None):
-        reference = reference or fake.preferences[-1]["external_reference"]
-        return self.post(APIClient(), f"webhooks/mercadopago/{reference}/", {"type": "payment", "data": {"id": str(pk)}})
+    def notify(self, order_id, gym_id=None, key=None):
+        key = key or notice_key(gym_id or self.gym)
+        return self.post(APIClient(), f"webhooks/mercadopago/{key}/", {"type": "order", "data": {"id": order_id}})
 
     def status(self):
         return self.ok(self.ana.get(f"/api/payments/{self.charge['id']}/"))["status"]
@@ -165,27 +183,62 @@ class PortalTest(ApiTest):
             self.ok(self.ana.delete(f"/api/gateway/{self.gym}/"))
             self.denied(self.checkout())
 
+    def test_notice_address(self):
+        path = self.ok(self.ana.get(f"/api/gateway/{self.gym}/"))["notice_path"]
+        self.assertRegex(path, r"^/avisos/mercadopago/[0-9a-f]{32}$")
+        with mercado_pago():
+            self.assertEqual(self.ok(self.connect())["notice_path"], path)
+        self.assertNotEqual(self.ok(self.ana.get(f"/api/gateway/{self.gym2}/"))["notice_path"], path)
+
     def test_pay_online(self):
         with mercado_pago() as fake:
             self.connect()
             url = self.ok(self.checkout())["url"]
             self.assertEqual(self.ok(self.checkout())["url"], url)  # reaproveita a página aberta
-            self.assertEqual(len(fake.preferences), 1)
-            sent = fake.preferences[0]
-            self.assertEqual((sent["items"][0]["unit_price"], sent["external_reference"] in url), (180.0, True))
-            self.assertTrue(sent["notification_url"].startswith("https://ana.t.com/avisos/mercadopago/"))
+            self.assertEqual(len(fake.sent), 1)
+            sent = fake.sent[0]
+            self.assertEqual((sent["total_amount"], sent["processing_mode"], sent["payer"]),
+                             ("180.00", "manual", {"email": "lia@t.com", "first_name": "Lia"}))
+            self.assertEqual(sent["config"]["online"]["success_url"],
+                             f"https://ana.t.com/aluno/pagamentos?cobranca={self.charge['id']}")
             self.denied(self.checkout(self.leo), 404)
             self.assertTrue(self.ok(self.student.get("/api/me/payments/"))[0]["started"])
-            fake.pay(1, status="pending")
-            self.ok(self.notify(fake, 1))
-            self.assertEqual(self.status(), self.charge["status"])
-            fake.pay(1)
+            order = fake.order_id()
+            for status in ("created", "processing", "action_required", "failed", "expired", "canceled"):
+                fake.pay(status=status)
+                self.ok(self.notify(order))
+                self.assertEqual(self.status(), self.charge["status"])
+            self.assertFalse(OnlinePayment.objects.exists())
+            fake.pay()
             for _ in range(3):
-                self.ok(self.notify(fake, 1))
+                self.ok(self.notify(order))
             paid = self.ok(self.ana.get(f"/api/payments/{self.charge['id']}/"))
             self.assertEqual((paid["status"], paid["payment_method"], paid["paid_at"][:10]), ("paid", "pix", "2026-12-20"))
             self.assertEqual((OnlinePayment.objects.count(), self.reviews()), (1, []))
             self.denied(self.checkout())
+
+    def test_gyms_sharing_an_account(self):
+        with mercado_pago() as fake:
+            self.connect()
+            self.ok(self.post(self.ana, f"gateway/{self.gym2}/", {"access_token": TOKEN}))
+            self.ok(self.checkout())
+            fake.pay()
+            self.ok(self.notify(fake.order_id(), gym_id=self.gym2))
+            self.assertEqual(self.status(), "paid")
+
+    def test_payer_email(self):
+        with mercado_pago() as fake:
+            self.connect()
+            for email in ("", "invalido", "recusado@t.com"):
+                self.assertIn("email", self.checkout(email=email).json()["errors"])
+            self.assertFalse(Checkout.objects.exists())
+            self.ok(self.checkout(email="mae@t.com"))
+            self.assertIsNone(User.objects.get(pk=self.lia["id"]).email)  # não vira login
+            leo = self.ok(self.post(self.ana, "payments/", {
+                "gym_id": self.gym, "user_id": self.other["id"], "amount": "50", "due_date": "2027-01-20"}))
+            self.ok(self.leo.post(f"/api/me/payments/{leo['id']}/checkout/"))  # usa o do cadastro
+            self.assertEqual([s["payer"]["email"] for s in fake.sent], ["mae@t.com", "leo@t.com"])
+            self.assertNotIn("config", fake.sent[1])  # sem HTTPS
 
     def test_sync_without_notice(self):
         with mercado_pago() as fake:
@@ -193,15 +246,16 @@ class PortalTest(ApiTest):
             self.ok(self.checkout())
             url = f"me/payments/{self.charge['id']}/sync/"
             self.assertNotEqual(self.ok(self.post(self.student, url))["status"], "paid")
-            fake.pay(1, payment_type_id="credit_card")
+            fake.pay(kind=("visa", "credit_card"), amount="197.40")  # parcelado com juros
             self.denied(self.post(self.leo, url), 404)
             self.assertEqual(self.ok(self.post(self.student, url))["status"], "paid")
+            self.assertEqual(self.ok(self.ana.get(f"/api/payments/{self.charge['id']}/"))["payment_method"], "card")
 
     def test_daily_check(self):
         with mercado_pago() as fake:
             self.connect()
             self.ok(self.checkout())
-            fake.pay(1)
+            fake.pay()
             call_command("conferir_pagamentos", stdout=StringIO())
             self.assertEqual(self.status(), "paid")
 
@@ -209,33 +263,36 @@ class PortalTest(ApiTest):
         with mercado_pago() as fake:
             self.connect()
             self.ok(self.checkout())
-            open_status = self.status()
-            self.ok(self.notify(fake, 999))  # pagamento que não existe
-            self.denied(self.notify(fake, 1, "f" * 32), 404)
-            fake.pay(2, reference="de-outra-cobranca")
-            self.ok(self.notify(fake, 2))
-            fake.pay(3, status="rejected")
-            self.ok(self.notify(fake, 3))
-            reference = fake.preferences[0]["external_reference"]
-            for body in ({}, [], {"type": "payment", "data": "x"}, {"type": "payment", "data": {"id": "../x"}}):
-                self.ok(APIClient().post(f"/api/webhooks/mercadopago/{reference}/", body, format="json"))
+            open_status, order = self.status(), fake.order_id()
+            self.ok(self.notify("ORD999"))  # order que não é daqui
+            self.denied(self.notify(order, key="f" * 32), 404)
+            self.denied(self.notify(order, gym_id=self.gym_beto), 404)  # academia sem conta
+            self.ok(self.notify(order))  # diz que pagou, mas não pagou
+            fake.pay(external_reference="de-outra-cobranca")
+            self.ok(self.notify(order))
+            for body in ({}, [], {"type": "order", "data": "x"}, {"type": "order", "data": {"id": "../x"}}):
+                self.ok(APIClient().post(f"/api/webhooks/mercadopago/{notice_key(self.gym)}/", body, format="json"))
             self.assertEqual((self.status(), self.reviews()), (open_status, []))
             fake.down = 500
-            self.denied(self.notify(fake, 1), 503)  # pede nova tentativa ao Mercado Pago
+            self.denied(self.notify(order), 503)  # pede nova tentativa ao Mercado Pago
 
     def test_doubtful_money_goes_to_review(self):
+        for extra in ({"amount": "1.00"}, {"total_amount": "1.00"}, {"currency": "USD"}, {"refund": "10.00"}):
+            with self.subTest(extra), mercado_pago() as fake:
+                Checkout.objects.all().delete()
+                self.connect()
+                self.ok(self.checkout())
+                fake.pay(**extra)
+                self.ok(self.notify(fake.order_id()))
+                self.assertEqual((self.status(), len(self.reviews())), (self.charge["status"], 1))
+
+    def test_paid_twice(self):
         with mercado_pago() as fake:
             self.connect()
             self.ok(self.checkout())
-            open_status = self.status()
-            fake.pay(1, amount=1)
-            fake.pay(2, live_mode=False)
-            for pk in (1, 2):
-                self.ok(self.notify(fake, pk))
-            self.assertEqual((self.status(), len(self.reviews())), (open_status, 2))
             self.ok(self.post(self.ana, f"payments/{self.charge['id']}/pay/", {"payment_method": "cash"}))
-            fake.pay(3)
-            self.ok(self.notify(fake, 3))
+            fake.pay()
+            self.ok(self.notify(fake.order_id()))
             row = self.reviews()[0]
             self.assertIn("duas vezes", row["reason"])
             self.assertEqual(self.ok(self.ana.get(f"/api/payments/{self.charge['id']}/"))["payment_method"], "cash")
@@ -243,8 +300,8 @@ class PortalTest(ApiTest):
             self.denied(self.post(self.beto, f"online-payments/review/{row['id']}/"), 404)
             self.denied(self.student.get("/api/online-payments/review/"), 403)
             self.ok(self.post(self.ana, f"online-payments/review/{row['id']}/"))
-            self.ok(self.notify(fake, 3))
-            self.assertEqual(len(self.reviews()), 2)
+            self.ok(self.notify(fake.order_id()))
+            self.assertEqual(self.reviews(), [])
 
     def test_changed_amount_opens_a_new_page(self):
         with mercado_pago() as fake:
@@ -252,25 +309,37 @@ class PortalTest(ApiTest):
             self.ok(self.checkout())
             self.ok(self.patch(self.ana, f"payments/{self.charge['id']}/", {"amount": "150.00"}))
             self.ok(self.checkout())
-            self.assertEqual([p["items"][0]["unit_price"] for p in fake.preferences], [180.0, 150.0])
+            self.assertEqual([o["total_amount"] for o in fake.sent], ["180.00", "150.00"])
             Checkout.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
             self.ok(self.checkout())
-            self.assertEqual(len(fake.preferences), 3)
-            fake.pay(1, reference=fake.preferences[0]["external_reference"])  # pagou o valor antigo
-            self.ok(self.notify(fake, 1, fake.preferences[0]["external_reference"]))
+            self.assertEqual(len(fake.sent), 3)
+            fake.pay(1)  # pagou o valor antigo
+            self.ok(self.notify(fake.order_id(1)))
             self.assertNotEqual(self.status(), "paid")
             self.assertIn("diferente", self.reviews()[0]["reason"])
 
     def test_test_mode_and_refund(self):
         with mercado_pago() as fake:
+            fake.prefix = "ORDTST"
+            self.connect()
+            self.ok(self.checkout())
+            fake.pay()
+            self.ok(self.notify(fake.order_id()))
+            self.assertIn("teste", self.reviews()[0]["reason"])
+            Checkout.objects.all().delete()
             self.connect(test_mode=True)
             self.ok(self.checkout())
-            fake.pay(1, live_mode=False)
-            self.ok(self.notify(fake, 1))
+            self.assertTrue(fake.sent[-1]["payer"]["email"].endswith("@testuser.com"))
+            order = fake.order_id()
+            fake.pay()
+            self.ok(self.notify(order))
             self.assertEqual(self.status(), "paid")
-            fake.pay(1, live_mode=False, status="refunded", transaction_amount_refunded=180)
-            self.ok(self.notify(fake, 1))
-            self.assertNotEqual(self.status(), "paid")
+            fake.pay(refund="30.00")
+            self.ok(self.notify(order))
+            self.assertEqual((self.status(), len(self.reviews())), ("paid", 1))
+            self.ok(self.post(self.ana, f"online-payments/review/{self.reviews()[0]['id']}/"))
+            fake.pay(status="refunded", refund="180.00")
+            for _ in range(2):
+                self.ok(self.notify(order))
             self.assertIn("devolvido", self.reviews()[0]["reason"])
-            self.ok(self.notify(fake, 1))
             self.assertEqual(Payment.objects.get(pk=self.charge["id"]).status, "pending")

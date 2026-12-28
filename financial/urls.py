@@ -16,6 +16,6 @@ urlpatterns = router.urls + [
     path("online-payments/review/<int:pk>/", ReviewView.as_view(), name="online-reviewed"),
     path("me/payments/<int:pk>/checkout/", CheckoutView.as_view(), name="my-checkout"),
     path("me/payments/<int:pk>/sync/", SyncView.as_view(), name="my-sync"),
-    path("webhooks/mercadopago/<str:reference>/", WebhookView.as_view(), name="mercadopago-webhook"),
+    path("webhooks/mercadopago/<str:key>/", WebhookView.as_view(), name="mercadopago-webhook"),
     path("reports/<str:name>/", ReportView.as_view(), name="reports"),
 ]

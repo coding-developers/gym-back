@@ -58,11 +58,13 @@ repositórios e repita o `up -d --build`, que aplica as migrações.
 
 ## Pagamento online (Mercado Pago)
 
-Cada academia conecta a própria conta: Academias > ícone de cartão > Access Token de produção. Não há nada para
-configurar no servidor nem no painel do Mercado Pago: o endereço de aviso vai em cada cobrança.
+Usa o Checkout Pro pela **API de Orders**. Cada academia conecta a própria conta em Academias > ícone de cartão, que
+mostra o passo a passo e o endereço de aviso. Esse endereço é cadastrado uma vez em "Configuração de Webhooks" da
+aplicação no Mercado Pago, em modo de produção, com o evento "Order (Mercado Pago)".
 
+- O endereço de aviso leva o domínio do cliente: se o domínio (ou o link do ngrok) mudar, cadastre o novo.
 - Precisa de HTTPS. Sem ele, o aluno paga, mas a baixa só sai quando ele toca em "Já paguei" ou na conferência diária.
-- Trocar a `SECRET_KEY` desconecta as contas: conecte de novo.
+- Trocar a `SECRET_KEY` desconecta as contas e muda os endereços de aviso: refaça os dois.
 - Antes de liberar aos alunos, faça um pagamento real de valor baixo e confira a baixa.
 
 ## Backup

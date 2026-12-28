@@ -67,7 +67,7 @@ Um funcionário não concede permissão que não tem, nem altera o próprio cada
 | `POST /enrollments/{id}/graduate/`, `GET /students/{id}/graduations/` | Mudança de faixa (`alunos.graduar` ou `alunos.editar`) e histórico |
 | `/gateway/{gym_id}/` | Só o admin: conecta a conta do Mercado Pago da academia. O token fica cifrado e nunca é devolvido |
 | `/online-payments/review/` | Pagamentos online que precisam de decisão: em dobro, valor diferente, devolvidos |
-| `POST /webhooks/mercadopago/{referência}/` | Aviso do Mercado Pago. Só dispara a consulta do pagamento; nada do corpo é aceito como verdade |
+| `POST /webhooks/mercadopago/{chave da academia}/` | Aviso do Mercado Pago. Só dispara a consulta da order; nada do corpo é aceito como verdade |
 | `/tenants/`, `/tenants/{id}/admins/` | Só a central: clientes e os administradores deles. `DELETE` apaga tudo do cliente e exige o domínio em `confirm` |
 | `GET /brand/` | Marca do cliente em `X-Tenant`, sem sessão |
 | `/companies/` | Academias: CNPJ, razão social, inscrições, endereço, logo |

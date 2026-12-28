@@ -74,6 +74,8 @@ class Checkout(models.Model):
     gym_id = models.IntegerField(db_index=True)
     payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="checkouts")
     reference = models.CharField(max_length=32, unique=True)
+    # Número da order no Mercado Pago
+    order_id = models.CharField(max_length=40, db_index=True)
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     url = models.URLField(max_length=500)
     expires_at = models.DateTimeField()
