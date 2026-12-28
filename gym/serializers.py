@@ -95,7 +95,7 @@ class UserSerializer(GymScopedSerializer):
 
     class Meta:
         model = User
-        exclude = ("token_version", "tenant_id")
+        exclude = ("token_version", "tenant_id", "username")
         read_only_fields = (
             "status_payment", "next_date_payment", "last_date_payment",
             "created_at", "updated_at", "deleted_at",

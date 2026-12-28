@@ -1,5 +1,6 @@
 import re
 
+from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from rest_framework import serializers
@@ -9,25 +10,49 @@ from gym.serializers import check_email_available, check_password_strength
 
 from .models import Tenant
 
-RESERVED = {"central", "www", "api", "app", "admin", "painel", "mail", "smtp", "ftp", "ns1", "ns2"}
+LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+
+
+def clean_domain(value):
+    """Aceita o domínio colado do navegador e devolve como ele chega no cabeçalho Host."""
+    value = re.sub(r"^https?://", "", value.strip().lower())
+    value = re.split(r"[/:?#]", value)[0].strip(".").removeprefix("www.")
+    try:
+        value = value.encode("idna").decode()  # domínio com acento
+    except UnicodeError:
+        return None
+    return value if len(value) <= 253 and re.fullmatch(rf"({LABEL}\.)+{LABEL}", value) else None
 
 
 class AdminSerializer(serializers.ModelSerializer):
     """Administrador de um cliente. Só a central cria e altera."""
 
     full_name = serializers.CharField(max_length=255)
-    email = serializers.EmailField(max_length=255)
+    username = serializers.CharField(max_length=40, required=False, allow_null=True, allow_blank=True)
+    email = serializers.EmailField(max_length=255, required=False, allow_null=True, allow_blank=True)
     password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
     status = serializers.ChoiceField(User.STATUS_CHOICES, required=False)
 
     class Meta:
         model = User
-        fields = ("id", "full_name", "email", "password", "status")
+        fields = ("id", "full_name", "username", "email", "password", "status")
 
     def validate_email(self, value):
         return check_email_available(value, getattr(self.instance, "pk", None))
 
+    def validate_username(self, value):
+        value = (value or "").strip().lower() or None
+        if value and not re.fullmatch(r"[a-z0-9._-]{3,40}", value):
+            raise serializers.ValidationError("Use de 3 a 40 letras sem acento, números, ponto, hífen ou _.")
+        tenant_id = self.instance.tenant_id if self.instance else self.context.get("tenant_id")
+        same = User.objects.filter(username=value, tenant_id=tenant_id, deleted_at__isnull=True)
+        if value and tenant_id and same.exclude(pk=getattr(self.instance, "pk", None)).exists():
+            raise serializers.ValidationError("Este usuário já existe neste cliente.")
+        return value
+
     def validate(self, attrs):
+        if not any(attrs.get(f, getattr(self.instance, f, None)) for f in ("username", "email")):
+            raise serializers.ValidationError({"username": ["Informe um usuário ou um e-mail."]})
         if not self.instance and not attrs.get("password"):
             raise serializers.ValidationError({"password": ["Crie a senha de acesso."]})
         if attrs.get("password"):
@@ -63,20 +88,22 @@ class TenantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tenant
         fields = (
-            "id", "name", "slug", "status", "logo", "accent", "contact_name", "contact_email",
-            "contact_phone", "plan", "monthly_fee", "due_day", "notes", "created_at",
-            "admin", "admins", "gyms", "students",
+            "id", "name", "domain", "status", "logo", "accent", "contact_name", "contact_email",
+            "contact_phone", "plan", "monthly_fee", "due_day", "payment_method", "paid_until",
+            "document", "notes", "created_at", "admin", "admins", "gyms", "students",
         )
         read_only_fields = ("created_at",)
         extra_kwargs = {
-            "slug": {"validators": []},  # conferido em validate_slug, com mensagem própria
+            # Conferido em validate_domain, com mensagem própria. A folga é para um endereço colado inteiro
+            "domain": {"validators": [], "max_length": 500},
             "monthly_fee": {"min_value": 0},
             "due_day": {"min_value": 1, "max_value": 31},
         }
 
     def to_internal_value(self, data):
         # Texto apagado no formulário chega como null e é gravado vazio
-        texts = ("logo", "accent", "contact_name", "contact_email", "contact_phone", "plan", "notes")
+        texts = ("logo", "accent", "contact_name", "contact_email", "contact_phone", "plan", "notes",
+                 "payment_method", "document")
         return super().to_internal_value(
             {k: "" if v is None and k in texts else v for k, v in data.items()}
         )
@@ -90,13 +117,13 @@ class TenantSerializer(serializers.ModelSerializer):
                 self.context["admins"].setdefault(user.tenant_id, []).append(user)
         return AdminSerializer(self.context["admins"].get(tenant.pk, []), many=True).data
 
-    def validate_slug(self, value):
-        value = value.strip().lower()
-        if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])", value):
-            raise serializers.ValidationError("Use de 2 a 40 letras sem acento, números ou hífen.")
-        same = Tenant.objects.filter(slug=value).exclude(pk=getattr(self.instance, "pk", None))
-        if value in RESERVED or same.exists():
-            raise serializers.ValidationError("Este endereço já está em uso.")
+    def validate_domain(self, value):
+        value = clean_domain(value)
+        if not value:
+            raise serializers.ValidationError("Informe um domínio completo, como chesshall.com.")
+        same = Tenant.objects.filter(domain=value).exclude(pk=getattr(self.instance, "pk", None))
+        if value == clean_domain(settings.CENTRAL_DOMAIN) or same.exists():
+            raise serializers.ValidationError("Este domínio já está em uso.")
         return value
 
     def validate_accent(self, value):
@@ -106,7 +133,7 @@ class TenantSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if not self.instance and not attrs.get("admin"):
-            raise serializers.ValidationError({"admin": {"email": ["Informe o administrador do cliente."]}})
+            raise serializers.ValidationError({"admin": {"username": ["Informe o administrador do cliente."]}})
         return attrs
 
     @transaction.atomic

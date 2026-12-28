@@ -33,7 +33,7 @@ Documentação interativa em `/swagger/`. Testes: `python manage.py test --setti
 
 | Nível | Acesso |
 |---|---|
-| `platform` | Painel central: cria, edita e suspende clientes. Vê totais, nunca os dados deles. Criado só pelo comando `criar_admin --central` |
+| `platform` | Painel central: cria, edita, suspende e exclui clientes. Vê totais, nunca os dados deles. Criado só pelo comando `criar_admin --central` |
 | `admin` | Tudo, somente nas academias do próprio cliente. Criado pela central |
 | `personal` | Funcionário: só a academia em que está alocado e só as permissões recebidas |
 | `client` | Aluno: não acessa as rotas de gestão |
@@ -42,7 +42,7 @@ Documentação interativa em `/swagger/`. Testes: `python manage.py test --setti
 
 Cada cliente (`tenants.Tenant`) tem endereço, logo, cor, administradores e dados próprios. `Company`, `Role`,
 `Category` e `User` guardam o `tenant_id`; o resto pertence a uma academia. O painel manda no cabeçalho
-`X-Tenant` o cliente do endereço (ou `central`), e a API recusa login e sessão de quem é de outro. Os dados
+`X-Tenant` o domínio do cliente (ou `central`), e a API recusa login e sessão de quem é de outro. Os dados
 sempre vêm do vínculo do usuário, nunca do cabeçalho. Suspender um cliente corta o acesso na hora; não há exclusão.
 O e-mail de login é único na plataforma inteira.
 
@@ -61,8 +61,8 @@ Um funcionário não concede permissão que não tem, nem altera o próprio cada
 
 | Rota | Uso |
 |---|---|
-| `POST /auth/login/`, `/auth/refresh/`, `/auth/logout/`, `/auth/change-password/`, `GET /auth/me/` | Sessão. Login e `me` devolvem `permissions` e `gyms` |
-| `/tenants/`, `/tenants/{id}/admins/` | Só a central: clientes e os administradores deles |
+| `POST /auth/login/`, `/auth/refresh/`, `/auth/logout/`, `/auth/change-password/`, `GET /auth/me/` | Sessão. O login recebe `login` (usuário ou e-mail) e `password`. Login e `me` devolvem `permissions` e `gyms` |
+| `/tenants/`, `/tenants/{id}/admins/` | Só a central: clientes e os administradores deles. `DELETE` apaga tudo do cliente e exige o domínio em `confirm` |
 | `GET /brand/` | Marca do cliente em `X-Tenant`, sem sessão |
 | `/companies/` | Academias: CNPJ, razão social, inscrições, endereço, logo |
 | `POST /uploads/` | Envia imagem (campo `file`) e devolve a `url` para `logo`, `avatar_url` ou `image_url` |
@@ -120,7 +120,8 @@ lista inteira. Vendas, financeiro e relatórios aceitam `start_date` e `end_date
    matrículas antigas e o vínculo do usuário com a academia em bancos que ainda não passaram por elas.
 2. Gere uma `SECRET_KEY` nova: a antiga ficou exposta no histórico do Git.
 3. Rode `python manage.py migrate`. A imagem só migra ao subir com `RUN_MIGRATIONS=1`, já ligado no `docker-compose.yml`.
-4. Rode `criar_admin --central`. A migração transforma cada admin que já existia em um cliente. Academias sem dono
-   ficam escondidas até rodar `criar_admin --cliente ENDERECO --email ... --assumir-academias`.
+4. Rode `criar_admin --central`. A migração transforma cada admin que já existia em um cliente, com um domínio
+   provisório terminado em `.localhost`: troque-o na central. Academias sem dono
+   ficam escondidas até rodar `criar_admin --cliente DOMINIO --email ... --assumir-academias`.
 5. Rode `gerar_mensalidades` todo dia (ou use a mesma imagem com o comando `mensalidades`).
 6. Aponte `MEDIA_ROOT` para um volume persistente, ou as imagens somem a cada publicação.

@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    login = serializers.CharField(max_length=255)  # e-mail ou usuário
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 

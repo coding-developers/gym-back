@@ -52,7 +52,8 @@ class AdoptExistingDataTest(TransactionTestCase):
             list(Company.objects.order_by("pk").values_list("tenant_id", flat=True)), tenants
         )
         self.assertEqual(User.objects.get(pk=prof.pk).tenant_id, tenants[1])
-        self.assertEqual(list(Tenant.objects.order_by("pk").values_list("name", "slug")), [("a", f"a-{ana.pk}"), ("b", f"b-{beto.pk}")])
+        self.assertEqual(list(Tenant.objects.order_by("pk").values_list("name", "domain")),
+                         [("a", f"a-{ana.pk}.localhost"), ("b", f"b-{beto.pk}.localhost")])
         self.assertEqual(User.objects.get(pk=ana.pk).status, "active")
         owners = [Product.objects.get(pk=p.pk).category.tenant_id for p in products]
         self.assertEqual(owners, tenants)

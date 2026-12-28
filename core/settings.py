@@ -34,6 +34,9 @@ ALLOWED_HOSTS = [
     h.strip() for h in config("ALLOWED_HOSTS", default="*").split(",") if h.strip()
 ]
 
+# Domínio do painel central: nenhum cliente pode usá-lo
+CENTRAL_DOMAIN = config("CENTRAL_DOMAIN", default="")
+
 CSRF_TRUSTED_ORIGINS = [
     h.strip()
     for h in config("CSRF_TRUSTED_ORIGINS", default="").split(",")

@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from company.models import Company
 from gym.models import User
 from tenants.models import Tenant
+from tenants.serializers import clean_domain
 
 
 class Command(BaseCommand):
@@ -21,7 +22,7 @@ class Command(BaseCommand):
         parser.add_argument("--nome")
         kind = parser.add_mutually_exclusive_group(required=True)
         kind.add_argument("--central", action="store_true", help="Acesso ao painel central")
-        kind.add_argument("--cliente", metavar="ENDERECO", help="Endereço (slug) do cliente")
+        kind.add_argument("--cliente", metavar="DOMINIO", help="Domínio do cliente")
         parser.add_argument(
             "--assumir-academias", action="store_true",
             help="Passa para o cliente as academias que estão sem cliente",
@@ -31,7 +32,7 @@ class Command(BaseCommand):
         email = email.strip().lower()
         tenant = None
         if cliente:
-            tenant = Tenant.objects.filter(slug=cliente.strip().lower()).first()
+            tenant = Tenant.objects.filter(domain=clean_domain(cliente)).first()
             if tenant is None:
                 raise CommandError("Cliente não encontrado. Crie-o no painel central.")
         elif assumir_academias:

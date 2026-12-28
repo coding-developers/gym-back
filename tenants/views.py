@@ -3,15 +3,17 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from company.models import Company
+from core.renderers import DestroyMixin
 from gym.models import User
 
 from .access import CENTRAL
+from .deletion import delete_tenant
 from .models import Tenant
 from .serializers import AdminSerializer, TenantSerializer
 
@@ -30,17 +32,17 @@ class BrandView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        slug = request.headers.get("X-Tenant")
-        if not slug or slug == CENTRAL:
+        domain = request.headers.get("X-Tenant")
+        if not domain or domain == CENTRAL:
             return Response(None)
-        tenant = Tenant.objects.filter(slug=slug).first()
+        tenant = Tenant.objects.filter(domain=domain).first()
         if tenant is None:
             raise NotFound("Endereço não encontrado.")
         return Response(brand_of(tenant))
 
 
 def brand_of(tenant):
-    return {f: getattr(tenant, f) for f in ("name", "slug", "logo", "accent", "status")}
+    return {f: getattr(tenant, f) for f in ("name", "domain", "logo", "accent", "status")}
 
 
 def total(queryset):
@@ -53,11 +55,11 @@ def total(queryset):
 
 class TenantViewSet(
     mixins.ListModelMixin, mixins.CreateModelMixin, mixins.RetrieveModelMixin,
-    mixins.UpdateModelMixin, viewsets.GenericViewSet,
+    mixins.UpdateModelMixin, DestroyMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet,
 ):
     """
-    Clientes da plataforma. A central vê totais, nunca os dados dos alunos. Não há exclusão:
-    suspender bloqueia o acesso na hora e guarda tudo.
+    Clientes da plataforma. A central vê totais, nunca os dados dos alunos. Suspender bloqueia o
+    acesso na hora e guarda tudo; excluir apaga tudo e exige o domínio em "confirm".
     """
 
     permission_classes = [IsPlatform]
@@ -70,11 +72,17 @@ class TenantViewSet(
             students=total(User.objects.filter(level="client", status="active")),
         ).order_by("name", "pk")
 
+    def perform_destroy(self, tenant):
+        if self.request.data.get("confirm") != tenant.domain:
+            raise ValidationError({"confirm": ["Digite o domínio do cliente para confirmar."]})
+        delete_tenant(tenant)
+
     @action(detail=True, methods=["post"], serializer_class=AdminSerializer)
     def admins(self, request, pk=None):
-        serializer = AdminSerializer(data=request.data)
+        tenant_id = self.get_object().pk
+        serializer = AdminSerializer(data=request.data, context={"tenant_id": tenant_id})
         serializer.is_valid(raise_exception=True)
-        serializer.save(tenant_id=self.get_object().pk)
+        serializer.save(tenant_id=tenant_id)
         return Response(serializer.data, status=201)
 
     @action(

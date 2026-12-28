@@ -1,9 +1,9 @@
 """
 De qual cliente é o acesso.
 
-O painel descobre o cliente pelo endereço e avisa a API no cabeçalho X-Tenant: o slug do cliente ou
-"central" para a administração da plataforma. Sem o cabeçalho (API direta ou instalação sem
-subdomínios), vale só o vínculo do usuário. Em todos os casos, os dados vêm do vínculo, nunca do cabeçalho.
+O painel descobre o cliente pelo endereço e avisa a API no cabeçalho X-Tenant: o domínio do cliente ou
+"central" para a administração da plataforma. Sem o cabeçalho (API direta ou instalação
+de um endereço só), vale só o vínculo do usuário. Em todos os casos, os dados vêm do vínculo, nunca do cabeçalho.
 """
 from .models import Tenant
 
@@ -17,14 +17,14 @@ def tenant_of(user):
     return user._tenant
 
 
-def belongs_here(user, slug):
+def belongs_here(user, address):
     """O usuário pode entrar por este endereço?"""
-    if not slug:
+    if not address:
         return True
-    if slug == CENTRAL:
+    if address == CENTRAL:
         return user.level == "platform"
     tenant = tenant_of(user)
-    return tenant is not None and tenant.slug == slug
+    return tenant is not None and tenant.domain == address
 
 
 def is_suspended(user):

@@ -16,14 +16,14 @@ from .serializers import ChangePasswordSerializer, LoginSerializer, RefreshSeria
 
 
 class LoginThrottle(SimpleRateThrottle):
-    """Limita tentativas por e-mail + IP."""
+    """Limita tentativas por login + IP."""
 
     scope = "login"
 
     def get_cache_key(self, request, view):
-        email = str(request.data.get("email", "")).strip().lower()[:255]
+        login = str(request.data.get("login", "")).strip().lower()[:255]
         return self.cache_format % {
-            "scope": self.scope, "ident": f"{hash_key(email)}-{self.get_ident(request)}"
+            "scope": self.scope, "ident": f"{hash_key(login)}-{self.get_ident(request)}"
         }
 
 

@@ -26,9 +26,10 @@ def describe_user(user):
         "user_id": user.pk,
         "username": user.full_name,
         "email": user.email,
+        "login": user.username or user.email,
         "level": user.level,
         "avatar_url": user.avatar_url,
         "permissions": sorted(user_permissions(user)),
-        "tenant": tenant and {f: getattr(tenant, f) for f in ("name", "slug", "logo", "accent")},
+        "tenant": tenant and {f: getattr(tenant, f) for f in ("name", "domain", "logo", "accent")},
         "gyms": list(gyms.values("id", "name", "logo")),
     }

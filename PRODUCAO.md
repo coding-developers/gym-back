@@ -16,7 +16,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.teste exec web python 
 ```
 
 O ngrok dá um endereço só, então o link serve um cliente por vez. Com `TENANT` vazio, entre com o acesso da
-central e crie o cliente. Depois ponha o endereço dele em `TENANT` e repita o `up -d`: o link passa a mostrar a
+central e crie o cliente. Depois ponha o domínio dele em `TENANT` e repita o `up -d`: o link passa a mostrar a
 marca dele e deixa de aceitar os outros, inclusive a central.
 
 Desligar o link: troque o final por `stop`. Religar: `up -d`. Apagar tudo, inclusive os dados do teste: `down -v`.
@@ -28,24 +28,28 @@ Desligar o link: troque o final por `stop`. Religar: `up -d`. Apagar tudo, inclu
 
 ## Servidor próprio (VPS com Ubuntu)
 
-1. Aponte `*.seudominio.com.br` (registro A, com o asterisco) para o IP do servidor. O domínio principal fica livre
-   para o seu site.
+1. Aponte o domínio da central (registro A, e outro para o `www`) para o IP do servidor.
 2. Entre por chave SSH, desative o login por senha e ligue as atualizações automáticas (`unattended-upgrades`).
 3. No firewall, libere só 22, 80 e 443. Portas publicadas pelo Docker ignoram o `ufw`: por isso o compose só
    publica 80 e 443, e o banco fica preso a `127.0.0.1`.
 4. Instale o Docker, clone os dois repositórios lado a lado e rode, dentro do `gym-back`:
 
 ```bash
-cp .env.prod.example .env.prod && chmod 600 .env.prod     # preencha o domínio e as chaves
+cp .env.prod.example .env.prod && chmod 600 .env.prod     # preencha o domínio da central e as chaves
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py criar_admin --central --email voce@exemplo.com --nome "Seu Nome"
 ```
 
-Entre em `https://central.seudominio.com.br` e crie os clientes. Cada um passa a responder em
-`https://endereco.seudominio.com.br`, sem mexer no servidor. O certificado HTTPS sai sozinho na primeira visita,
-que demora alguns segundos. O Let's Encrypt emite até 50 certificados novos por domínio por semana.
+Entre no domínio da central e crie os clientes.
 
- Para atualizar: faça um backup, `git pull` nos dois
+**Domínio de cada cliente:** no registro do domínio dele, crie um registro A para o IP do servidor (e outro para o
+`www`, se quiser), e cadastre o domínio na central. Não precisa mexer no servidor: o certificado HTTPS sai sozinho na
+primeira visita, que demora alguns segundos. Enquanto o cliente não tem domínio, use um subdomínio seu, como
+`chesshall.centralgym.com`, apontado do mesmo jeito.
+
+**Excluir um cliente** apaga os dados na hora, mas eles continuam nos backups até vencerem (`BACKUP_DIAS`).
+
+Para atualizar: faça um backup, `git pull` nos dois
 repositórios e repita o `up -d --build`, que aplica as migrações.
 
 **DataGrip:** ative o túnel SSH com os dados do servidor e conecte em `localhost`, porta `5439`, banco e usuário

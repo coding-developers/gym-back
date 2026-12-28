@@ -19,6 +19,7 @@ x-api: &api
   # A API só é chamada pelo painel, dentro da rede do Docker
   ALLOWED_HOSTS: web
   NUM_PROXIES: "1"
+  CENTRAL_DOMAIN: ${DOMINIO_CENTRAL:-}
   RUN_MIGRATIONS: "1"
   MEDIA_ROOT: /app/media
   PORT: "8000"
@@ -30,9 +31,9 @@ services:
     image: academia-painel:producao
     environment:
       API_URL: http://web:8000
-      # central.DOMINIO é o painel central; cliente.DOMINIO, o de cada cliente
-      BASE_DOMAIN: ${DOMINIO:-}
-      # Sem domínio próprio (ngrok): o endereço do cliente que o link mostra
+      # Domínio do painel central; qualquer outro é procurado entre os clientes
+      CENTRAL_DOMAIN: ${DOMINIO_CENTRAL:-}
+      # Sem domínio próprio (ngrok): o domínio do cliente que o link mostra
       TENANT: ${TENANT:-}
     depends_on:
       web: { condition: service_healthy }
@@ -90,8 +91,6 @@ services:
     <<: *comum
     image: caddy:2-alpine
     profiles: ["dominio"]
-    environment:
-      DOMINIO: ${DOMINIO:-}
     ports: ["80:80", "443:443"]
     volumes:
       - ./producao/Caddyfile:/etc/caddy/Caddyfile:ro

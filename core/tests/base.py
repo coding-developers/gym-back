@@ -21,14 +21,14 @@ class ApiTest(APITestCase):
         self.gym_beto = self.new_gym(self.beto, "Beto", CNPJ_A)
 
     def make_admin(self, email):
-        tenant = Tenant.objects.create(name=email, slug=email.split("@")[0])
+        tenant = Tenant.objects.create(name=email, domain=email.replace("@", "."))
         return User.objects.create(
             email=email, full_name=email, level="admin", tenant_id=tenant.pk, password=make_password(PASSWORD)
         ).email
 
     def login(self, email, password=PASSWORD):
         data = self.ok(APIClient().post(
-            "/api/auth/login/", {"email": email, "password": password}, format="json"
+            "/api/auth/login/", {"login": email, "password": password}, format="json"
         ))
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {data['access']}")

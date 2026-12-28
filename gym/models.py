@@ -31,6 +31,8 @@ class User(models.Model):
     document = models.CharField(max_length=255, null=True, blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
     email = models.EmailField(max_length=255, null=True, blank=True)
+    # Alternativa ao e-mail para entrar. Só se repete em clientes diferentes.
+    username = models.CharField(max_length=40, null=True, blank=True)
     password = models.CharField(max_length=255)
     # Muda ao trocar a senha ou desativar: invalida os tokens já emitidos.
     token_version = models.IntegerField(default=0, editable=False)
@@ -68,7 +70,12 @@ class User(models.Model):
                 fields=["email"],
                 condition=models.Q(deleted_at__isnull=True),
                 name="unique_active_user_email",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["tenant_id", "username"],
+                condition=models.Q(deleted_at__isnull=True),
+                name="unique_active_username_per_tenant",
+            ),
         ]
 
     def save(self, *args, **kwargs):

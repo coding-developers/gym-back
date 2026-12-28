@@ -156,13 +156,13 @@ class StaffPermissionTest(ApiTest):
         self.ok(self.patch(self.ana, f"staff/{row['id']}/", {"status": "inactive"}))
         self.denied(staff.get("/api/sales/"), 401)
         self.denied(self.post(APIClient(), "auth/refresh/", {"refresh": staff.session_data["refresh"]}), 401)
-        self.denied(self.post(APIClient(), "auth/login/", {"email": "p@t.com", "password": PASSWORD}), 403)
+        self.denied(self.post(APIClient(), "auth/login/", {"login": "p@t.com", "password": PASSWORD}), 403)
         self.assertEqual(self.ok(self.ana.get(f"/api/staff/{row['id']}/"))["status"], "inactive")
         self.ok(self.patch(self.ana, f"staff/{row['id']}/", {"status": "active"}))
         self.login("p@t.com")
         # Excluir libera o e-mail para um novo cadastro
         self.ok(self.ana.delete(f"/api/staff/{row['id']}/"))
-        self.denied(self.post(APIClient(), "auth/login/", {"email": "p@t.com", "password": PASSWORD}), 401)
+        self.denied(self.post(APIClient(), "auth/login/", {"login": "p@t.com", "password": PASSWORD}), 401)
         self.new_staff(self.ana, "p@t.com", [])
 
 
@@ -176,7 +176,7 @@ class SessionTest(ApiTest):
         self.login("ana@t.com", "Nova#Senha88")
 
     def test_login_is_rate_limited(self):
-        body = {"email": "ana@t.com", "password": "errada"}
+        body = {"login": "ana@t.com", "password": "errada"}
         codes = [self.post(APIClient(), "auth/login/", body).status_code for _ in range(12)]
         self.assertIn(429, codes)
 
