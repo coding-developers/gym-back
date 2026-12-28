@@ -35,6 +35,9 @@ services:
       CENTRAL_DOMAIN: ${DOMINIO_CENTRAL:-}
       # Sem domínio próprio (ngrok): o domínio do cliente que o link mostra
       TENANT: ${TENANT:-}
+    ports:
+      # Só a própria máquina abre: é por aqui que a central roda no teste por ngrok
+      - "127.0.0.1:${PAINEL_PORT:-3010}:3000"
     depends_on:
       web: { condition: service_healthy }
     healthcheck:

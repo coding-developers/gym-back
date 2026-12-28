@@ -15,9 +15,10 @@ docker compose -f docker-compose.prod.yml --env-file .env.teste logs ngrok | gre
 docker compose -f docker-compose.prod.yml --env-file .env.teste exec web python manage.py criar_admin --central --email voce@exemplo.com --nome "Seu Nome"
 ```
 
-O ngrok dá um endereço só, então o link serve um cliente por vez. Com `TENANT` vazio, entre com o acesso da
-central e crie o cliente. Depois ponha o domínio dele em `TENANT` e repita o `up -d`: o link passa a mostrar a
-marca dele e deixa de aceitar os outros, inclusive a central.
+A central abre só neste computador, em `http://central.localhost:3010`. O link do ngrok mostra um cliente por vez: crie
+o cliente na central com um domínio como `chesshall.localhost`, ponha o mesmo domínio em `TENANT` e repita o `up -d`.
+O link passa a ter a marca dele e recusa os outros acessos, inclusive o da central. Se mudar o domínio na central, mude
+também em `TENANT`.
 
 Desligar o link: troque o final por `stop`. Religar: `up -d`. Apagar tudo, inclusive os dados do teste: `down -v`.
 
