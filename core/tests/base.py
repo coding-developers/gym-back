@@ -3,6 +3,7 @@ from django.core.cache import cache
 from rest_framework.test import APIClient, APITestCase
 
 from gym.models import User
+from tenants.models import Tenant
 
 PASSWORD = "Tatame#2027"
 CNPJ_A, CNPJ_B, CNPJ_C = "11.222.333/0001-81", "11.444.777/0001-61", "12ABC34501DE35"
@@ -20,8 +21,9 @@ class ApiTest(APITestCase):
         self.gym_beto = self.new_gym(self.beto, "Beto", CNPJ_A)
 
     def make_admin(self, email):
+        tenant = Tenant.objects.create(name=email, slug=email.split("@")[0])
         return User.objects.create(
-            email=email, full_name=email, level="admin", password=make_password(PASSWORD)
+            email=email, full_name=email, level="admin", tenant_id=tenant.pk, password=make_password(PASSWORD)
         ).email
 
     def login(self, email, password=PASSWORD):

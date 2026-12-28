@@ -6,7 +6,7 @@ from .serializers import CompanySerializer
 
 
 class CompanyViewSet(DestroyMixin, GymScopedViewSet):
-    """Academias do admin. Só o admin cria e exclui; funcionário vê e edita a sua, se tiver permissão."""
+    """Academias do cliente. Só o admin cria e exclui; funcionário vê e edita a sua, se tiver permissão."""
 
     area = "academias"
     queryset = Company.objects.filter(deleted_at__isnull=True).order_by("name")
@@ -21,4 +21,4 @@ class CompanyViewSet(DestroyMixin, GymScopedViewSet):
         return self.queryset.filter(pk__in=allowed_gym_ids(self.request.user))
 
     def perform_create(self, serializer):
-        serializer.save(owner_id=self.request.user.pk)
+        serializer.save(tenant_id=self.request.user.tenant_id)

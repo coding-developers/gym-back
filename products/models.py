@@ -7,8 +7,8 @@ class Category(models.Model):
     Represents a product category in the Produtos bounded context.
     """
 
-    # Admin dono do tipo: vale para todas as academias dele
-    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
+    # Cliente dono do tipo: vale para todas as academias dele
+    tenant_id = models.IntegerField(null=True, blank=True, db_index=True)
     name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
@@ -19,7 +19,7 @@ class Category(models.Model):
         verbose_name = "Category"
         verbose_name_plural = "Categories"
         constraints = [
-            models.UniqueConstraint(fields=["owner_id", "name"], name="unique_category_per_owner")
+            models.UniqueConstraint(fields=["tenant_id", "name"], name="unique_category_per_tenant"),
         ]
 
     def __str__(self):

@@ -95,7 +95,7 @@ class UserSerializer(GymScopedSerializer):
 
     class Meta:
         model = User
-        exclude = ("token_version",)
+        exclude = ("token_version", "tenant_id")
         read_only_fields = (
             "status_payment", "next_date_payment", "last_date_payment",
             "created_at", "updated_at", "deleted_at",
@@ -158,6 +158,7 @@ class UserSerializer(GymScopedSerializer):
         # Senha vazia vira senha inutilizável: o aluno existe, mas não entra no sistema
         validated_data["password"] = make_password(validated_data.get("password") or None)
         validated_data["level"] = "client"
+        validated_data["tenant_id"] = self.context["request"].user.tenant_id
         user = User.objects.create(**validated_data)
         if enrollments:
             sync_enrollments(user, enrollments)

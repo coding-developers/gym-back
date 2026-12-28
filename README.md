@@ -8,7 +8,7 @@ turmas, produtos, vendas e financeiro. Django 5.2, Django REST Framework e Postg
 ```bash
 cp .env.example .env            # preencha SECRET_KEY e DB_PASSWORD
 docker compose up -d --build    # sobe tudo e aplica as migrações
-docker compose exec web python manage.py criar_admin --email voce@exemplo.com --nome "Seu Nome"
+docker compose exec web python manage.py criar_admin --central --email voce@exemplo.com --nome "Seu Nome"
 ```
 
 | Contêiner | Função |
@@ -33,9 +33,18 @@ Documentação interativa em `/swagger/`. Testes: `python manage.py test --setti
 
 | Nível | Acesso |
 |---|---|
-| `admin` | Tudo, somente nas academias que criou. Criado pelo comando `criar_admin`, nunca pela API |
+| `platform` | Painel central: cria, edita e suspende clientes. Vê totais, nunca os dados deles. Criado só pelo comando `criar_admin --central` |
+| `admin` | Tudo, somente nas academias do próprio cliente. Criado pela central |
 | `personal` | Funcionário: só a academia em que está alocado e só as permissões recebidas |
 | `client` | Aluno: não acessa as rotas de gestão |
+
+### Clientes (whitelabel)
+
+Cada cliente (`tenants.Tenant`) tem endereço, logo, cor, administradores e dados próprios. `Company`, `Role`,
+`Category` e `User` guardam o `tenant_id`; o resto pertence a uma academia. O painel manda no cabeçalho
+`X-Tenant` o cliente do endereço (ou `central`), e a API recusa login e sessão de quem é de outro. Os dados
+sempre vêm do vínculo do usuário, nunca do cabeçalho. Suspender um cliente corta o acesso na hora; não há exclusão.
+O e-mail de login é único na plataforma inteira.
 
 Permissões têm o formato `area.acao`. Lista completa em `GET /api/permissions/`.
 
@@ -53,6 +62,8 @@ Um funcionário não concede permissão que não tem, nem altera o próprio cada
 | Rota | Uso |
 |---|---|
 | `POST /auth/login/`, `/auth/refresh/`, `/auth/logout/`, `/auth/change-password/`, `GET /auth/me/` | Sessão. Login e `me` devolvem `permissions` e `gyms` |
+| `/tenants/`, `/tenants/{id}/admins/` | Só a central: clientes e os administradores deles |
+| `GET /brand/` | Marca do cliente em `X-Tenant`, sem sessão |
 | `/companies/` | Academias: CNPJ, razão social, inscrições, endereço, logo |
 | `POST /uploads/` | Envia imagem (campo `file`) e devolve a `url` para `logo`, `avatar_url` ou `image_url` |
 | `/staff/`, `/roles/` | Funcionários (com e-mail, senha, academia e permissões) e cargos-modelo |
@@ -109,6 +120,7 @@ lista inteira. Vendas, financeiro e relatórios aceitam `start_date` e `end_date
    matrículas antigas e o vínculo do usuário com a academia em bancos que ainda não passaram por elas.
 2. Gere uma `SECRET_KEY` nova: a antiga ficou exposta no histórico do Git.
 3. Rode `python manage.py migrate`. A imagem só migra ao subir com `RUN_MIGRATIONS=1`, já ligado no `docker-compose.yml`.
-4. Rode `criar_admin`. Com `--assumir-academias`, o admin passa a ser dono das academias sem dono.
+4. Rode `criar_admin --central`. A migração transforma cada admin que já existia em um cliente. Academias sem dono
+   ficam escondidas até rodar `criar_admin --cliente ENDERECO --email ... --assumir-academias`.
 5. Rode `gerar_mensalidades` todo dia (ou use a mesma imagem com o comando `mensalidades`).
 6. Aponte `MEDIA_ROOT` para um volume persistente, ou as imagens somem a cada publicação.

@@ -2,6 +2,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from company.models import Company
 from core.access import allowed_gym_ids, user_permissions
+from tenants.access import tenant_of
 
 
 def build_session(user):
@@ -20,6 +21,7 @@ def build_session(user):
 
 def describe_user(user):
     gyms = Company.objects.filter(pk__in=allowed_gym_ids(user)).order_by("name")
+    tenant = tenant_of(user)
     return {
         "user_id": user.pk,
         "username": user.full_name,
@@ -27,5 +29,6 @@ def describe_user(user):
         "level": user.level,
         "avatar_url": user.avatar_url,
         "permissions": sorted(user_permissions(user)),
+        "tenant": tenant and {f: getattr(tenant, f) for f in ("name", "slug", "logo", "accent")},
         "gyms": list(gyms.values("id", "name", "logo")),
     }

@@ -1,4 +1,14 @@
-{$DOMINIO} {
+# Cada cliente tem um subdomínio. O certificado sai na primeira visita, e só para endereços que existem.
+{
+	on_demand_tls {
+		ask http://painel:3000/brand/check
+	}
+}
+
+*.{$DOMINIO} {
+	tls {
+		on_demand
+	}
 	encode
 	request_body {
 		max_size 6MB

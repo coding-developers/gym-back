@@ -12,13 +12,13 @@ class CompanySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Company
-        exclude = ("owner_id",)
+        exclude = ("tenant_id",)
         read_only_fields = ("created_at", "updated_at", "deleted_at")
 
     def validate_document(self, value):
         value = validate_cnpj(value)
         same = Company.objects.filter(
-            document=value, owner_id=self.context["request"].user.pk, deleted_at__isnull=True
+            document=value, tenant_id=self.context["request"].user.tenant_id, deleted_at__isnull=True
         )
         if same.exclude(pk=getattr(self.instance, "pk", None)).exists():
             raise serializers.ValidationError("Você já cadastrou uma academia com este CNPJ.")

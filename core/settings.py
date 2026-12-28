@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "financial.apps.FinancialConfig",
     "administrative.apps.AdministrativeConfig",
     "products.apps.ProductsConfig",
+    "tenants.apps.TenantsConfig",
     "drf_yasg",
     "rest_framework",
     "authentication.apps.AuthenticationConfig",

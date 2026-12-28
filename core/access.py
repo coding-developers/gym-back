@@ -1,7 +1,8 @@
 """
 Controle de acesso: quem pode o quê (permissões) e em quais academias (escopo).
 
-- admin: dono das academias que criou (Company.owner_id). Pode tudo dentro delas.
+- platform: administração da plataforma. Cuida dos clientes (tenants) e não vê os dados deles.
+- admin: administrador de um cliente. Pode tudo nas academias dele (Company.tenant_id).
 - personal: funcionário. Acessa só a academia em que está alocado e só o que
   estiver em Staff.permissions, no formato "area.acao" (ex.: "alunos.ver").
 - client: aluno. Não tem acesso às rotas de gestão.
@@ -41,10 +42,13 @@ def _load(user):
     from administrative.models import Staff
     from company.models import Company
 
-    companies = Company.objects.filter(deleted_at__isnull=True)
+    # Sem cliente, sem acesso: filtrar por tenant_id=None traria registros soltos
+    companies = Company.objects.filter(deleted_at__isnull=True, tenant_id=user.tenant_id)
     gyms, perms = [], set()
-    if user.level == "admin":
-        gyms = list(companies.filter(owner_id=user.pk).values_list("pk", flat=True))
+    if user.tenant_id is None:
+        pass
+    elif user.level == "admin":
+        gyms = list(companies.values_list("pk", flat=True))
         perms = set(ALL_PERMISSIONS)
     elif user.level == "personal":
         staff = Staff.objects.filter(
@@ -67,19 +71,6 @@ def user_permissions(user):
 
 def has_perm(user, permission):
     return permission in user_permissions(user)
-
-
-def owner_id_of(user):
-    """Admin dono dos cadastros compartilhados entre academias (tipos de produto, cargos)."""
-    if user.level == "admin":
-        return user.pk
-    from company.models import Company
-
-    return (
-        Company.objects.filter(pk__in=allowed_gym_ids(user))
-        .values_list("owner_id", flat=True)
-        .first()
-    )
 
 
 def requested_gym_ids(request):

@@ -2,7 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from core.access import GymScopedSerializer, owner_id_of
+from core.access import GymScopedSerializer
 from financial.application.stock import move_stock
 
 from .models import Category, Product
@@ -13,12 +13,12 @@ class CategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        exclude = ("owner_id",)
+        exclude = ("tenant_id",)
         read_only_fields = ("created_at", "updated_at")
 
     def validate_name(self, value):
-        owner = owner_id_of(self.context["request"].user)
-        same = Category.objects.filter(owner_id=owner, name__iexact=value)
+        tenant = self.context["request"].user.tenant_id
+        same = Category.objects.filter(tenant_id=tenant, name__iexact=value)
         if same.exclude(pk=getattr(self.instance, "pk", None)).exists():
             raise serializers.ValidationError("Já existe um tipo com este nome.")
         return value
@@ -43,7 +43,7 @@ class ProductSerializer(GymScopedSerializer):
         return obj.stock <= obj.min_stock
 
     def validate_category(self, value):
-        if value and value.owner_id != owner_id_of(self.context["request"].user):
+        if value and value.tenant_id != self.context["request"].user.tenant_id:
             raise serializers.ValidationError("Tipo de produto não encontrado.")
         return value
 

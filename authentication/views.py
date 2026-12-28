@@ -49,7 +49,9 @@ class LoginView(APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            return Response(LoginUseCase().execute(**serializer.validated_data))
+            return Response(LoginUseCase().execute(
+                **serializer.validated_data, tenant=request.headers.get("X-Tenant")
+            ))
         except InvalidCredentialsError as e:
             return Response({"detail": str(e)}, status=status.HTTP_401_UNAUTHORIZED)
         except InactiveUserError as e:
@@ -64,7 +66,9 @@ class RefreshView(APIView):
         serializer = RefreshSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            return Response(RefreshUseCase().execute(serializer.validated_data["refresh"]))
+            return Response(RefreshUseCase().execute(
+                serializer.validated_data["refresh"], tenant=request.headers.get("X-Tenant")
+            ))
         except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_401_UNAUTHORIZED)
 

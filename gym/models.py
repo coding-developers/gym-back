@@ -11,6 +11,7 @@ class User(models.Model):
         ("client", "Client"),
         ("admin", "Admin"),
         ("personal", "Personal"),
+        ("platform", "Platform"),
     ]
     GENDER_CHOICES = [("male", "Male"), ("female", "Female"), ("other", "Other")]
     STATUS_PAYMENT_CHOICES = [
@@ -20,8 +21,10 @@ class User(models.Model):
     ]
 
     # Referência por ID à company.Company (sem FK entre apps - DDD)
-    # Vazio para admins, que são donos de academias (Company.owner_id) e não pertencem a uma.
+    # Vazio para admins, que cuidam de todas as academias do cliente
     gym_id = models.IntegerField(null=True, blank=True, db_index=True)
+    # tenants.Tenant a que a pessoa pertence. Vazio só para a administração da plataforma.
+    tenant_id = models.IntegerField(null=True, blank=True, db_index=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
     full_name = models.CharField(max_length=255)
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES, null=True)

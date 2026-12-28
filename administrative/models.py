@@ -7,8 +7,8 @@ class Role(models.Model):
     Represents a staff role with associated permissions in the Administrativo domain.
     """
 
-    # Admin dono do cargo: serve de modelo de permissões para os funcionários dele
-    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
+    # Cliente dono do cargo: modelo de permissões para os funcionários dele
+    tenant_id = models.IntegerField(null=True, blank=True, db_index=True)
     name = models.CharField(max_length=100)
     description = models.TextField(null=True, blank=True)
     permissions = models.JSONField(default=list)
@@ -20,7 +20,7 @@ class Role(models.Model):
         verbose_name = "Role"
         verbose_name_plural = "Roles"
         constraints = [
-            models.UniqueConstraint(fields=["owner_id", "name"], name="unique_role_per_owner")
+            models.UniqueConstraint(fields=["tenant_id", "name"], name="unique_role_per_tenant"),
         ]
 
     def __str__(self):

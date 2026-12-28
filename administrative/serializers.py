@@ -3,7 +3,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from core.access import ALL_PERMISSIONS, GymScopedSerializer, owner_id_of, user_permissions
+from core.access import ALL_PERMISSIONS, GymScopedSerializer, user_permissions
 from core.validators import validate_cpf
 from gym.models import User
 from gym.serializers import check_email_available, check_password_strength
@@ -31,15 +31,15 @@ class RoleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Role
-        exclude = ("owner_id",)
+        exclude = ("tenant_id",)
         read_only_fields = ("created_at", "updated_at")
 
     def validate_permissions(self, value):
         return check_permissions(value, self.context["request"])
 
     def validate_name(self, value):
-        owner = owner_id_of(self.context["request"].user)
-        same = Role.objects.filter(owner_id=owner, name__iexact=value)
+        tenant = self.context["request"].user.tenant_id
+        same = Role.objects.filter(tenant_id=tenant, name__iexact=value)
         if same.exclude(pk=getattr(self.instance, "pk", None)).exists():
             raise serializers.ValidationError("Já existe um cargo com este nome.")
         return value
@@ -85,7 +85,7 @@ class StaffSerializer(GymScopedSerializer):
         return check_permissions(value, self.context["request"])
 
     def validate_role(self, value):
-        if value and value.owner_id != owner_id_of(self.context["request"].user):
+        if value and value.tenant_id != self.context["request"].user.tenant_id:
             raise serializers.ValidationError("Cargo não encontrado.")
         return value
 
@@ -105,6 +105,7 @@ class StaffSerializer(GymScopedSerializer):
         status = data.get("status", "active")
         user = User.objects.create(
             **person, level="personal", gym_id=data["gym_id"], status=status,
+            tenant_id=self.context["request"].user.tenant_id,
             password=make_password(data.pop("password")),
         )
         data.setdefault("hired_at", timezone.now())

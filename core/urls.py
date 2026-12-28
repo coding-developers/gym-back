@@ -35,6 +35,7 @@ urlpatterns = [
     path("api/", include("financial.urls")),
     path("api/", include("administrative.urls")),
     path("api/", include("products.urls")),
+    path("api/", include("tenants.urls")),
     path("api/auth/", include("authentication.urls")),
     # Rotas do Swagger
     path(

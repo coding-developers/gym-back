@@ -44,13 +44,18 @@ class AdoptExistingDataTest(TransactionTestCase):
         from financial.models import ProductTransaction, Sale
         from gym.models import User
         from products.models import Product
+        from tenants.models import Tenant
 
+        tenants = [User.objects.get(pk=u.pk).tenant_id for u in (ana, beto)]
+        self.assertNotIn(None, tenants)
         self.assertEqual(
-            list(Company.objects.order_by("pk").values_list("owner_id", flat=True)), [ana.pk, beto.pk]
+            list(Company.objects.order_by("pk").values_list("tenant_id", flat=True)), tenants
         )
+        self.assertEqual(User.objects.get(pk=prof.pk).tenant_id, tenants[1])
+        self.assertEqual(list(Tenant.objects.order_by("pk").values_list("name", "slug")), [("a", f"a-{ana.pk}"), ("b", f"b-{beto.pk}")])
         self.assertEqual(User.objects.get(pk=ana.pk).status, "active")
-        owners = [Product.objects.get(pk=p.pk).category.owner_id for p in products]
-        self.assertEqual(owners, [ana.pk, beto.pk])
+        owners = [Product.objects.get(pk=p.pk).category.tenant_id for p in products]
+        self.assertEqual(owners, tenants)
         self.assertEqual(Staff.objects.get(user_id=prof.pk).permissions, [])
         sale = Sale.objects.get()
         self.assertEqual((sale.total, sale.items.get().product_name), (10, "Água"))

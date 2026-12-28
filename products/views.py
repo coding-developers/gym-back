@@ -2,7 +2,7 @@ from django.db.models import F, Q
 from rest_framework import viewsets
 from rest_framework.exceptions import ValidationError
 
-from core.access import AreaPermission, GymScopedViewSet, owner_id_of
+from core.access import AreaPermission, GymScopedViewSet
 from core.renderers import DestroyMixin
 
 from .models import Category, Product
@@ -20,10 +20,10 @@ class CategoryViewSet(DestroyMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Category.objects.none()
-        return Category.objects.filter(owner_id=owner_id_of(self.request.user)).order_by("name")
+        return Category.objects.filter(tenant_id=self.request.user.tenant_id).order_by("name")
 
     def perform_create(self, serializer):
-        serializer.save(owner_id=owner_id_of(self.request.user))
+        serializer.save(tenant_id=self.request.user.tenant_id)
 
 
 class ProductViewSet(DestroyMixin, GymScopedViewSet):

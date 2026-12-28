@@ -20,8 +20,8 @@ class UploadView(APIView):
     parser_classes = [MultiPartParser]
 
     def post(self, request):
-        # Admin recém-criado ainda não tem academia, mas precisa enviar a logo.
-        if request.user.level != "admin" and not allowed_gym_ids(request.user):
+        # Admin recém-criado e plataforma não têm academia, mas enviam logos.
+        if request.user.level not in ("admin", "platform") and not allowed_gym_ids(request.user):
             self.permission_denied(request, "Sem permissão para enviar imagens.")
         file = request.FILES.get("file")
         if not file:

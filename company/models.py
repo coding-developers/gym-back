@@ -14,8 +14,8 @@ class Company(models.Model):
         ("suspended", "Suspended"),
     ]
 
-    # Admin dono da academia (gym.User). Sem dono, ninguém enxerga a academia.
-    owner_id = models.IntegerField(null=True, blank=True, db_index=True)
+    # tenants.Tenant dono da academia. Sem ele, ninguém enxerga a academia.
+    tenant_id = models.IntegerField(null=True, blank=True, db_index=True)
     name = models.CharField(max_length=255)
     legal_name = models.CharField("razão social", max_length=255, null=True, blank=True)
     state_registration = models.CharField("inscrição estadual", max_length=30, null=True, blank=True)

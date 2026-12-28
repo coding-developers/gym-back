@@ -11,7 +11,6 @@ from core.access import (
     AREAS,
     AreaPermission,
     GymScopedViewSet,
-    owner_id_of,
     requested_gym_ids,
     user_permissions,
 )
@@ -45,16 +44,16 @@ class RoleViewSet(DestroyMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Role.objects.none()
-        return Role.objects.filter(owner_id=owner_id_of(self.request.user)).order_by("name")
+        return Role.objects.filter(tenant_id=self.request.user.tenant_id).order_by("name")
 
     def perform_create(self, serializer):
-        serializer.save(owner_id=owner_id_of(self.request.user))
+        serializer.save(tenant_id=self.request.user.tenant_id)
 
 
 class StaffViewSet(DestroyMixin, GymScopedViewSet):
     """
     Funcionários: cadastro, acesso, academia e permissões. Filtros: gym_id, status, search.
-    Trocar gym_id realoca o funcionário para outra academia do mesmo admin.
+    Trocar gym_id realoca o funcionário para outra academia do mesmo cliente.
     """
 
     area = "funcionarios"
@@ -119,7 +118,9 @@ class DashboardView(APIView):
             "users": {
                 "clients": people["clients"] if "alunos.ver" in perms else None,
                 "personals": people["personals"] if "funcionarios.ver" in perms else None,
-                "admins": 1 if request.user.level == "admin" else None,
+                "admins": User.objects.filter(
+                    tenant_id=request.user.tenant_id, level="admin", status="active", deleted_at__isnull=True
+                ).count() if request.user.level == "admin" else None,
             },
             "companies": Company.objects.filter(pk__in=gyms).count(),
             "products": total(Product, "produtos.ver"),
