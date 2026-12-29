@@ -1,6 +1,6 @@
 # Sistema completo: painel, API, mensalidades e banco. Só o painel recebe acesso de fora.
 # Os perfis (COMPOSE_PROFILES no arquivo .env) escolhem como:
-#   dominio = servidor próprio, com HTTPS automático e backup diário
+#   dominio = servidor próprio, com backup diário. O HTTPS fica em producao/proxy, que atende todas as aplicações
 #   ngrok   = link temporário para o cliente testar, a partir deste computador
 x-comum: &comum
   restart: unless-stopped
@@ -38,6 +38,10 @@ services:
     ports:
       # Só a própria máquina abre: é por aqui que a central roda no teste por ngrok
       - "127.0.0.1:${PAINEL_PORT:-3010}:3000"
+    networks:
+      default:
+      # No servidor, é por aqui que a porta de entrada chega ao painel. Banco e API ficam de fora
+      entrada: { aliases: [academia-painel] }
     depends_on:
       web: { condition: service_healthy }
     healthcheck:
@@ -90,17 +94,6 @@ services:
       timeout: 5s
       retries: 10
 
-  caddy:
-    <<: *comum
-    image: caddy:2-alpine
-    profiles: ["dominio"]
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./producao/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy:/data
-    depends_on:
-      painel: { condition: service_healthy }
-
   backup:
     <<: *comum
     image: postgres:15
@@ -141,4 +134,8 @@ services:
 volumes:
   pgdata:
   media:
-  caddy:
+
+networks:
+  entrada:
+    name: ${REDE_ENTRADA:-academia-entrada}
+    external: ${REDE_COMPARTILHADA:-false}

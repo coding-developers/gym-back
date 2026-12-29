@@ -1,0 +1,13 @@
+# Atende a central e o domínio de cada cliente: todo endereço que não é de outra aplicação cai aqui.
+# O certificado sai na primeira visita, e só para domínios cadastrados.
+https:// {
+	tls {
+		on_demand
+	}
+	encode
+	request_body {
+		max_size 6MB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy academia-painel:3000
+}

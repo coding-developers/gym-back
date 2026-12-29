@@ -36,6 +36,8 @@ Desligar o link: troque o final por `stop`. Religar: `up -d`. Apagar tudo, inclu
 4. Instale o Docker, clone os dois repositórios lado a lado e rode, dentro do `gym-back`:
 
 ```bash
+docker network create entrada
+cp -r producao/proxy /opt/proxy && docker compose -f /opt/proxy/docker-compose.yml up -d
 cp .env.prod.example .env.prod && chmod 600 .env.prod     # preencha o domínio da central e as chaves
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec web python manage.py criar_admin --central --email voce@exemplo.com --nome "Seu Nome"
@@ -47,6 +49,15 @@ Entre no domínio da central e crie os clientes.
 `www`, se quiser), e cadastre o domínio na central. Não precisa mexer no servidor: o certificado HTTPS sai sozinho na
 primeira visita, que demora alguns segundos. Enquanto o cliente não tem domínio, use um subdomínio seu, como
 `chesshall.centralgym.com`, apontado do mesmo jeito.
+
+**Outras aplicações no mesmo servidor:** só a porta de entrada, em `/opt/proxy`, usa as portas 80 e 443. Para cada
+aplicação nova:
+
+1. No compose dela, não publique portas. Coloque o serviço que atende o site na rede `entrada` (`external: true`), com
+   um apelido próprio. Banco e serviços internos ficam só na rede dela.
+2. Copie `/opt/proxy/sites/exemplo.caddy.txt` para `/opt/proxy/sites/nome.caddy` e ajuste domínio, apelido e porta.
+3. Aponte o domínio para o servidor e recarregue, sem derrubar as outras:
+   `docker compose -f /opt/proxy/docker-compose.yml exec caddy caddy reload --config /etc/caddy/Caddyfile`
 
 **Excluir um cliente** apaga os dados na hora, mas eles continuam nos backups até vencerem (`BACKUP_DIAS`).
 

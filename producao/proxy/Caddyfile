@@ -1,0 +1,9 @@
+# Porta de entrada do servidor. Cada aplicação tem o seu arquivo em sites/
+{
+	# Só vale para sites com "on_demand", como a academia, em que cada cliente tem o próprio domínio
+	on_demand_tls {
+		ask http://academia-painel:3000/brand/check
+	}
+}
+
+import sites/*.caddy

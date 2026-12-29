@@ -1,0 +1,23 @@
+# Porta de entrada única do servidor: só ela usa as portas 80 e 443.
+# As aplicações entram na rede "entrada" e não publicam porta nenhuma.
+name: entrada
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports: ["80:80", "443:443"]
+    volumes:
+      - .:/etc/caddy:ro
+      - certificados:/data
+    networks: [entrada]
+
+networks:
+  entrada:
+    external: true
+
+volumes:
+  certificados:

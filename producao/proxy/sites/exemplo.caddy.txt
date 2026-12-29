@@ -1,0 +1,6 @@
+# Outra aplicação no mesmo servidor: copie para sites/nome.caddy e troque o domínio, o nome e a porta.
+# "minha-app" é o apelido do contêiner na rede "entrada". O certificado sai sozinho.
+app.exemplo.com {
+	encode
+	reverse_proxy minha-app:3000
+}
