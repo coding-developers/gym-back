@@ -286,19 +286,59 @@ class ReportTest(ApiTest):
         self.assertEqual(Decimal(str(other["balance"])), 0)
         self.assertEqual(len(self.ok(self.ana.get("/api/payments/transactions/"))["entries"]), 3)
 
-    def test_all_reports_and_csv(self):
+    def test_all_reports_and_files(self):
         modality = self.new_modality()
-        self.new_student(enrollments=[{"modality_id": modality["id"], "discount_type": "fixed", "discount_value": "20"}])
+        student = self.new_student(full_name="José <b>Ávila & Cia", enrollments=[
+            {"modality_id": modality["id"], "discount_type": "fixed", "discount_value": "20"}])
         self.new_product(name="=HYPERLINK()", stock=0)
+        self.ok(self.post(self.ana, "payments/", {
+            "gym_id": self.gym, "user_id": student["id"], "amount": "1234.5", "due_date": "2026-01-10"}))
         students = self.ok(self.ana.get("/api/reports/alunos/"))
         self.assertEqual(Decimal(str(students["expected_monthly_revenue"])), 180)
         for name in ("financeiro", "inadimplencia", "vendas", "estoque", "alunos"):
             with self.subTest(name):
                 self.ok(self.ana.get(f"/api/reports/{name}/"))
-                response = self.ana.get(f"/api/reports/{name}/?export=csv")
-                self.assertIn("text/csv", response["Content-Type"])
+                sheet = self.ana.get(f"/api/reports/{name}/?export=csv")
+                self.assertIn("text/csv", sheet["Content-Type"])
+                self.assertIn("Resumo", sheet.content.decode())
+                page = self.ana.get(f"/api/reports/{name}/?export=pdf")
+                self.assertEqual(page["Content-Type"], "application/pdf")
+                self.assertIn(f"relatorio-{name}.pdf", page["Content-Disposition"])
+                self.assertTrue(page.content.startswith(b"%PDF"))
         self.assertIn("'=HYPERLINK", self.ana.get("/api/reports/estoque/?export=csv").content.decode())
+        late = self.ana.get("/api/reports/inadimplencia/?export=csv").content.decode()
+        self.assertIn("Aluno;Academia;Telefone;Cobranças;Mais antiga;Dias de atraso;Total", late)
+        self.assertIn(";1;10/01/2026;", late)
+        self.assertIn(";1234,50", late)
+        self.assertNotIn("Academia;Telefone", self.ana.get(
+            f"/api/reports/inadimplencia/?export=csv&gym_id={self.gym}").content.decode())
+        self.denied(self.ana.get("/api/reports/alunos/?export=doc"))
         self.denied(self.ana.get("/api/reports/nada/"), 404)
+
+    def test_report_files_respect_permission(self):
+        self.new_staff(self.ana, "sem@t.com", ["alunos.ver"])
+        staff = self.login("sem@t.com")
+        for kind in ("csv", "pdf"):
+            self.denied(staff.get(f"/api/reports/financeiro/?export={kind}"), 403)
+
+    def test_long_pdf_starts_on_first_page(self):
+        from financial.application import exports
+
+        rows = [{"gym_id": 1, "full_name": f"Aluno {i}", "phone_number": "(81) 99999-0000", "charges": 1,
+                 "oldest_due_date": date(2026, 1, 10), "days_late": 5, "total": Decimal("10")} for i in range(60)]
+        data = {"total": Decimal("600"), "students": 60, "rows": rows}
+        flowables = []
+        with patch.object(exports, "SimpleDocTemplate") as document:
+            document.return_value.build.side_effect = lambda story, **_: flowables.extend(story)
+            exports.to_pdf("inadimplencia", "hoje", {1: "Centro"}, *exports.describe("inadimplencia", data, {1: "Centro"}),
+                           {"name": "Rede", "logo": "", "accent": ""})
+        self.assertFalse([f for f in flowables if f.getKeepWithNext()])
+
+    def test_report_pdf_survives_missing_logo(self):
+        from tenants.models import Tenant
+
+        Tenant.objects.update(logo="/media/imagens/" + "0" * 32 + ".webp", accent="#1F63C6")
+        self.assertTrue(self.ana.get("/api/reports/alunos/?export=pdf").content.startswith(b"%PDF"))
 
     def test_lists_do_not_query_per_row(self):
         modality = self.new_modality()

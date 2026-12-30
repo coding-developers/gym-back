@@ -81,7 +81,7 @@ Um funcionário não concede permissão que não tem, nem altera o próprio cada
 | `/payments/`, `POST /payments/generate/`, `/payments/{id}/pay/`, `/payments/{id}/reopen/` | Mensalidades |
 | `/entries/` | Contas a pagar e a receber |
 | `GET /payments/summary/`, `/payments/transactions/` | Resumo e extrato |
-| `GET /reports/{financeiro,inadimplencia,vendas,estoque,alunos}/` | Relatórios. `?export=csv` baixa a planilha |
+| `GET /reports/{financeiro,inadimplencia,vendas,estoque,alunos}/` | Relatórios. `?export=csv` ou `?export=pdf` baixa o relatório completo |
 | `GET /dashboard/`, `/permissions/` | Totais e catálogo de permissões |
 
 `/users/` é a rota antiga do painel: lista alunos e funcionários, mas só grava alunos.

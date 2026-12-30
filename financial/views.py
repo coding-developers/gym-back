@@ -1,5 +1,3 @@
-import csv
-
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -9,12 +7,14 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from company.models import Company
 from core.access import AreaPermission, GymScopedViewSet, allowed_gym_ids, requested_gym_ids
 from core.renderers import DestroyMixin
 from gym.models import User
 from products.models import Product
+from tenants.models import Tenant
 
-from .application import billing, reports, sales
+from .application import billing, exports, reports, sales
 from .models import Entry, Payment, ProductTransaction, Sale
 from .serializers import (
     EntrySerializer,
@@ -239,48 +239,43 @@ class EntryViewSet(DestroyMixin, LedgerMixin, GymScopedViewSet):
 class ReportView(APIView):
     """
     Relatórios: financeiro, inadimplencia, vendas, estoque e alunos.
-    Filtros: gym_id, start_date, end_date (padrão: mês atual). Com ?export=csv, baixa a tabela
-    principal em planilha.
+    Filtros: gym_id, start_date, end_date (padrão: mês atual). Com ?export=csv ou ?export=pdf, baixa o
+    relatório completo em planilha ou em PDF com a marca do cliente.
     """
 
     area = "relatorios"
     permission_classes = [AreaPermission]
     REPORTS = {
-        "financeiro": (reports.cash_flow, "by_month"),
-        "inadimplencia": (reports.overdue, "rows"),
-        "vendas": (reports.sales_report, "by_product"),
-        "estoque": (reports.stock_report, "low_stock"),
-        "alunos": (reports.students_report, "by_modality"),
+        "financeiro": reports.cash_flow,
+        "inadimplencia": reports.overdue,
+        "vendas": reports.sales_report,
+        "estoque": reports.stock_report,
+        "alunos": reports.students_report,
     }
 
     def get(self, request, name):
         if name not in self.REPORTS:
             raise NotFound("Relatório não encontrado.")
-        build, table = self.REPORTS[name]
+        kind = request.query_params.get("export")
+        if kind not in (None, "", "csv", "pdf"):
+            raise ValidationError({"export": ["Use csv ou pdf."]})
         gyms = requested_gym_ids(request)
         start, end = reports.default_period(*period(request))
-        data = build(gyms) if name == "inadimplencia" else build(gyms, start, end)
-        if request.query_params.get("export") == "csv":
-            return self.to_csv(name, data[table])
+        data = self.REPORTS[name](*((gyms,) if name == "inadimplencia" else (gyms, start, end)))
+        if kind:
+            return self.to_file(request, kind, name, gyms, start, end, data)
         return Response({"start_date": start, "end_date": end, **data})
 
     @staticmethod
-    def to_csv(name, rows):
-        response = HttpResponse(content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
-        response.write("\ufeff")  # acentos corretos no Excel
-        writer = csv.writer(response, delimiter=";")
-        if rows:
-            writer.writerow(rows[0].keys())
-        for row in rows:
-            writer.writerow([_cell(value) for value in row.values()])
+    def to_file(request, kind, name, gyms, start, end, data):
+        names = dict(Company.objects.filter(pk__in=gyms).order_by("name").values_list("pk", "name"))
+        parts = (name, exports.period_label(name, start, end), names, *exports.describe(name, data, names))
+        if kind == "csv":
+            content, content_type = exports.to_csv(*parts), "text/csv; charset=utf-8"
+        else:
+            tenant = Tenant.objects.filter(pk=request.user.tenant_id).values("name", "logo", "accent").first()
+            content = exports.to_pdf(*parts, tenant or {"name": "", "logo": "", "accent": ""})
+            content_type = "application/pdf"
+        response = HttpResponse(content, content_type=content_type)
+        response["Content-Disposition"] = f'attachment; filename="relatorio-{name}.{kind}"'
         return response
-
-
-def _cell(value):
-    """Decimal com vírgula e texto sem virar fórmula ao abrir na planilha."""
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return f"'{value}" if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
-    return str(value).replace(".", ",") if not hasattr(value, "isoformat") else value.isoformat()
