@@ -256,6 +256,9 @@ class PortalTest(ApiTest):
             self.connect()
             self.ok(self.checkout())
             fake.pay()
+            Checkout.objects.update(created_at=timezone.now() - timedelta(hours=30))
+            call_command("conferir_pagamentos", horas=26, stdout=StringIO())
+            self.assertNotEqual(self.status(), "paid")
             call_command("conferir_pagamentos", stdout=StringIO())
             self.assertEqual(self.status(), "paid")
 

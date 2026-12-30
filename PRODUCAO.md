@@ -74,7 +74,9 @@ mostra o passo a passo e o endereço de aviso. Esse endereço é cadastrado uma 
 aplicação no Mercado Pago, em modo de produção, com o evento "Order (Mercado Pago)".
 
 - O endereço de aviso leva o domínio do cliente: se o domínio (ou o link do ngrok) mudar, cadastre o novo.
-- Precisa de HTTPS. Sem ele, o aluno paga, mas a baixa só sai quando ele toca em "Já paguei" ou na conferência diária.
+- Precisa de HTTPS. Sem ele, o aluno paga, mas a baixa só sai quando ele toca em "Já paguei" ou na conferência.
+- Se o aviso não chegar, o sistema confere sozinho a cada 5 minutos as páginas do último dia e, uma vez por dia, as dos
+  últimos 10 dias (boletos).
 - Trocar a `SECRET_KEY` desconecta as contas e muda os endereços de aviso: refaça os dois.
 - Antes de liberar aos alunos, faça um pagamento real de valor baixo e confira a baixa.
 

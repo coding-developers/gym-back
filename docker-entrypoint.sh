@@ -1,5 +1,5 @@
 #!/bin/sh
-# web: a API. mensalidades: gera as cobranças do mês, uma vez por dia. Outro comando: executa direto.
+# web: a API. mensalidades: gera as cobranças do mês, uma vez por dia, e confere os pagamentos online a cada 5 minutos. Outro comando: executa direto.
 set -e
 
 case "$1" in
@@ -16,8 +16,15 @@ case "$1" in
     while true; do
       python manage.py gerar_mensalidades || echo "Falhou agora. Nova tentativa amanhã."
       python manage.py conferir_pagamentos || echo "Conferência falhou. Nova tentativa amanhã."
-      sleep 86400 &
-      wait $!
+      # Páginas do último dia, a cada 5 minutos: a baixa não depende de o aviso do Mercado Pago chegar.
+      # Boletos, que demoram mais, ficam para a conferência diária
+      vez=0
+      while [ "$vez" -lt 288 ]; do
+        sleep 300 &
+        wait $!
+        python manage.py conferir_pagamentos --horas 26 > /dev/null || echo "Conferência falhou. Nova tentativa em 5 minutos."
+        vez=$((vez + 1))
+      done
     done
     ;;
   *)

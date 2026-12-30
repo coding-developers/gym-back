@@ -11,8 +11,11 @@ from financial.models import Checkout
 class Command(BaseCommand):
     help = "Confere no Mercado Pago as páginas de pagamento recentes, caso algum aviso não tenha chegado."
 
-    def handle(self, *args, **options):
-        recent = Checkout.objects.filter(created_at__gte=timezone.now() - timedelta(days=10))
+    def add_arguments(self, parser):
+        parser.add_argument("--horas", type=int, default=240, help="Só as páginas abertas nas últimas N horas")
+
+    def handle(self, *args, horas=240, **options):
+        recent = Checkout.objects.filter(created_at__gte=timezone.now() - timedelta(hours=horas))
         failed = 0
         for checkout in recent.exclude(online_payments__outcome__in=("settled", "review", "reviewed")):
             try:
